@@ -19,6 +19,34 @@ enum class AccentColor(val hex: Long, val displayName: String) {
 }
 
 @Serializable
+enum class AppIconVariant(
+    val displayName: String,
+    val description: String,
+    val aliasComponentSuffix: String
+) {
+    DEFAULT(
+        displayName = "Cosmic Black Hole",
+        description = "Pixel-art eclipse & black hole on pure AMOLED black",
+        aliasComponentSuffix = ".IconDefault"
+    ),
+    AMOLED_DARK(
+        displayName = "AMOLED Dark",
+        description = "Minimal glowing white orbital ring & hand spark on #000000",
+        aliasComponentSuffix = ".IconAmoledDark"
+    ),
+    NEON_GLASS(
+        displayName = "Neon Glass",
+        description = "Layered purple-to-cyan glassmorphic ring on deep obsidian",
+        aliasComponentSuffix = ".IconNeonGlass"
+    ),
+    MINIMAL_MONO(
+        displayName = "Minimal Mono",
+        description = "High-contrast monochrome geometric glyph on slate charcoal",
+        aliasComponentSuffix = ".IconMinimalMono"
+    )
+}
+
+@Serializable
 data class OverlayConfig(
     val enabled: Boolean = true,
     val showSkeleton: Boolean = false,
@@ -89,7 +117,9 @@ data class AppSettings(
     val overlayConfig: OverlayConfig = OverlayConfig(),
     val smartScrollConfig: SmartScrollConfig = SmartScrollConfig(),
     val onboardingCompleted: Boolean = false,
-    val activeProfileId: String = "default"
+    val activeProfileId: String = "default",
+    val appIconVariant: AppIconVariant = AppIconVariant.DEFAULT,
+    val hapticsEnabled: Boolean = true
 )
 
 /**
@@ -109,5 +139,10 @@ data class DiagnosticMetrics(
     val activeProfileName: String = "Default",
     val activePackage: String = "",
     val thermalStatus: String = "NORMAL",
-    val timestampMs: Long = 0L
+    val timestampMs: Long = 0L,
+    val latencyP50Ms: Float = 0f,
+    val latencyP95Ms: Float = 0f,
+    val gpuDelegateActive: Boolean = false,
+    val lowLightDetected: Boolean = false,
+    val exposureCompensationActive: Boolean = false
 )

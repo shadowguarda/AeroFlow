@@ -8,9 +8,9 @@ import com.aeroflow.gesture.features.HandFeatures
 
 /**
  * Unified custom gesture matcher combining:
- * 1. [StaticPoseMatcher] for `STATIC_POSE`
- * 2. [SakoeChibaDtw] for `DYNAMIC_MOTION`
- * 3. [MultiStepSequenceFsm] for `MULTI_STEP_SEQUENCE`
+ * 1. Variance-weighted [StaticPoseMatcher] for `STATIC_POSE`
+ * 2. Auto-trimmed, velocity-fused, path-length-normalized [SakoeChibaDtw] for `DYNAMIC_MOTION`
+ * 3. [MultiStepSequenceFsm] for `MULTI_STEP_SEQUENCE` with live step progress tracking
  *
  * Includes per-gesture sensitivity/threshold scaling and cooldown enforcement.
  */
@@ -28,17 +28,29 @@ class CustomGestureMatcher(
     private val perGestureCooldowns = HashMap<String, Long>()
     private val perGestureSensitivity = HashMap<String, Float>()
 
+    var activeSequenceStep: Int = 0
+        private set
+    var activeSequenceTotal: Int = 0
+        private set
+
     fun updateDefinitions(newDefinitions: List<CustomGestureDefinition>) {
         definitions = newDefinitions.filter { it.enabled }
         sequenceFsms.clear()
         dynamicCache.clear()
+        activeSequenceStep = 0
+        activeSequenceTotal = 0
 
         for (def in definitions) {
             when (def.mode) {
                 GestureMode.DYNAMIC_MOTION -> {
                     val seqs = def.samples
                         .filter { it.motionSequence.size >= 2 }
-                        .map { SakoeChibaDtw.frameSequenceToFloatArrays(it.motionSequence) }
+                        .map { sample ->
+                            val raw = SakoeChibaDtw.frameSequenceToFloatArrays(sample.motionSequence)
+                            SakoeChibaDtw.fusePositionAndVelocity(
+                                SakoeChibaDtw.trimIdleFrames(raw)
+                            )
+                        }
                     if (seqs.isNotEmpty()) {
                         dynamicCache[def.id] = seqs
                     }
@@ -62,7 +74,11 @@ class CustomGestureMatcher(
     }
 
     fun match(features: HandFeatures, globalSensitivity: Float = 1.0f): CustomMatchResult? {
-        if (definitions.isEmpty()) return null
+        if (definitions.isEmpty()) {
+            activeSequenceStep = 0
+            activeSequenceTotal = 0
+            return null
+        }
 
         val landmarkVec = GestureFeatureVector.fromNormalizedPoints(features.normalized.points).values
         trajectoryBuffer.addLast(landmarkVec)
@@ -74,19 +90,31 @@ class CustomGestureMatcher(
         val thresholdScale = (1f / globalSensitivity.coerceIn(0.5f, 1.5f)).coerceIn(0.65f, 1.35f)
 
         // 1. Multi-step sequence FSMs take highest priority when completing.
+        var bestProgressStep = 0
+        var bestProgressTotal = 0
         for (def in definitions) {
             if (def.mode != GestureMode.MULTI_STEP_SEQUENCE) continue
             val fsm = sequenceFsms[def.id] ?: continue
             val step = fsm.update(landmarkVec, now)
             if (step.completed && cooldownTracker.tryTrigger(def.id, now, perGestureCooldowns[def.id])) {
+                activeSequenceStep = step.totalSteps
+                activeSequenceTotal = step.totalSteps
                 return CustomMatchResult(
                     definition = def,
                     confidence = step.confidence,
                     margin = step.confidence,
-                    mode = GestureMode.MULTI_STEP_SEQUENCE
+                    mode = GestureMode.MULTI_STEP_SEQUENCE,
+                    activeSequenceStep = step.totalSteps,
+                    activeSequenceTotal = step.totalSteps
                 )
             }
+            if (step.currentStepIndex > bestProgressStep) {
+                bestProgressStep = step.currentStepIndex
+                bestProgressTotal = step.totalSteps
+            }
         }
+        activeSequenceStep = bestProgressStep
+        activeSequenceTotal = bestProgressTotal
 
         // 2. Dynamic motion DTW matching.
         val dynamicMatch = matchDynamic(now, thresholdScale)
@@ -111,11 +139,14 @@ class CustomGestureMatcher(
         trajectoryBuffer.clear()
         sequenceFsms.values.forEach { it.reset() }
         cooldownTracker.reset()
+        activeSequenceStep = 0
+        activeSequenceTotal = 0
     }
 
     private fun matchDynamic(nowMs: Long, thresholdScale: Float): CustomMatchResult? {
         if (trajectoryBuffer.size < 4 || dynamicCache.isEmpty()) return null
-        val querySeq = trajectoryBuffer.toList()
+        val trimmed = SakoeChibaDtw.trimIdleFrames(trajectoryBuffer.toList())
+        val querySeq = SakoeChibaDtw.fusePositionAndVelocity(trimmed)
 
         var bestDef: CustomGestureDefinition? = null
         var bestConf = -1f

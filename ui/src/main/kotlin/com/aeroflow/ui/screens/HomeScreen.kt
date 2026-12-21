@@ -1,6 +1,12 @@
 package com.aeroflow.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -32,6 +38,7 @@ import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.PowerSettingsNew
 import androidx.compose.material.icons.rounded.SwapVert
 import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
@@ -45,6 +52,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -76,6 +84,29 @@ fun HomeScreen(
     val activeProfileName = state.activeProfile?.name ?: state.diagnostics.activeProfileName
     val timeFormat = remember { SimpleDateFormat("HH:mm:ss", Locale.getDefault()) }
 
+    val enabled = state.settings.masterEnabled
+    val isLowLight = enabled && state.diagnostics.lowLightDetected
+    val heroColor = when {
+        !enabled -> glass.subtleText
+        isLowLight -> glass.warning
+        else -> glass.ambientBlue
+    }
+    val heroLabel = when {
+        !enabled -> "STOPPED"
+        isLowLight -> "LOW LIGHT"
+        else -> "TRACKING"
+    }
+    val infiniteTransition = rememberInfiniteTransition(label = "heroPulse")
+    val pulseScale by infiniteTransition.animateFloat(
+        initialValue = 1f,
+        targetValue = if (enabled) 1.16f else 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1200, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "pulseScale"
+    )
+
     LazyColumn(
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(16.dp),
@@ -103,16 +134,15 @@ fun HomeScreen(
                 StatusPill(
                     label = activeProfileName,
                     active = true,
-                    activeColor = MaterialTheme.colorScheme.primary,
+                    activeColor = glass.ambientBlue,
                     icon = Icons.Rounded.Apps,
                     onClick = onNavigateToProfiles
                 )
             }
         }
 
-        // Master On/Off Card
+        // Master On/Off Card with Pulsing Hero Status Ring
         item {
-            val enabled = state.settings.masterEnabled
             GlassCard(highlighted = enabled) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -121,37 +151,55 @@ fun HomeScreen(
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
                         modifier = Modifier.weight(1f)
                     ) {
                         Box(
-                            modifier = Modifier
-                                .size(48.dp)
-                                .clip(CircleShape)
-                                .background(
-                                    if (enabled) MaterialTheme.colorScheme.primary.copy(alpha = 0.2f)
-                                    else glass.pillBackground
-                                )
-                                .border(
-                                    1.dp,
-                                    if (enabled) MaterialTheme.colorScheme.primary else glass.cardBorder,
-                                    CircleShape
-                                ),
+                            modifier = Modifier.size(54.dp),
                             contentAlignment = Alignment.Center
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.PowerSettingsNew,
-                                contentDescription = null,
-                                tint = if (enabled) MaterialTheme.colorScheme.primary else glass.subtleText,
-                                modifier = Modifier.size(26.dp)
-                            )
+                            if (enabled) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(52.dp)
+                                        .scale(pulseScale)
+                                        .clip(CircleShape)
+                                        .border(1.5.dp, heroColor.copy(alpha = 0.4f), CircleShape)
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .size(46.dp)
+                                    .clip(CircleShape)
+                                    .background(heroColor.copy(alpha = if (enabled) 0.2f else 0.08f))
+                                    .border(1.5.dp, heroColor, CircleShape),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.PowerSettingsNew,
+                                    contentDescription = null,
+                                    tint = heroColor,
+                                    modifier = Modifier.size(24.dp)
+                                )
+                            }
                         }
                         Column {
-                            Text(
-                                text = if (enabled) "Gesture Engine Active" else "Gesture Engine Paused",
-                                style = MaterialTheme.typography.titleLarge,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    text = if (enabled) "Engine Active" else "Engine Paused",
+                                    style = MaterialTheme.typography.titleLarge,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                StatusPill(
+                                    label = heroLabel,
+                                    active = enabled && !isLowLight,
+                                    activeColor = glass.ambientBlue,
+                                    inactiveColor = heroColor
+                                )
+                            }
                             Text(
                                 text = if (enabled) {
                                     "Tracking ${state.diagnostics.handsDetected} hand(s) • ${state.settings.performancePreset.displayName}"
@@ -167,6 +215,37 @@ fun HomeScreen(
                         checked = enabled,
                         onCheckedChange = actions::onToggleMaster
                     )
+                }
+            }
+        }
+
+        // Subtle low-light hint banner
+        if (isLowLight) {
+            item {
+                GlassCard(
+                    highlighted = false,
+                    contentPadding = 12.dp
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.WbSunny,
+                            contentDescription = null,
+                            tint = glass.warning,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            text = if (state.diagnostics.exposureCompensationActive) {
+                                "Low light detected — auto exposure boost active. Move closer to a light source for best tracking."
+                            } else {
+                                "Low light detected. Move closer to a light source for steadier hand recognition."
+                            },
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = glass.warning
+                        )
+                    }
                 }
             }
         }
@@ -241,7 +320,12 @@ fun HomeScreen(
                             inferenceTimeMs = state.diagnostics.inferenceTimeMs,
                             gestureLabel = state.latestGesture?.identifier?.displayName,
                             confidence = state.latestGesture?.confidence ?: 0f,
-                            height = 190.dp
+                            hysteresisState = state.hysteresisState,
+                            fingertipTrail = state.fingertipTrail,
+                            pinchDistanceRatio = state.pinchDistanceRatio,
+                            latencyP50Ms = state.diagnostics.latencyP50Ms,
+                            latencyP95Ms = state.diagnostics.latencyP95Ms,
+                            height = 196.dp
                         )
                     }
                 }

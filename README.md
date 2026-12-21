@@ -41,6 +41,17 @@ Tuned for budget and mid-range Android devices (e.g., Helio G85 / 4 GB RAM):
 | `:ui` | `com.aeroflow.ui` | AMOLED-first Compose screens, 5-tab navigation, Live Skeleton Canvas, Calibration Wizard |
 | `:app` | `com.aeroflow.app` | Manual DI (`AeroFlowContainer`), `GestureControlService`, `MainViewModel`, `MainActivity` |
 
+## Phase 2 Upgrades (`v1.1.0-dev`)
+
+- **Dynamic App Icon Switcher:** 4 `<activity-alias>` icons generated offline with Python `Pillow 13.0.0` (`scripts/generate_icons.py`):
+  - **Cosmic Black Hole** *(default)* — pixel-art eclipse/black-hole centered inside the 66dp/108dp adaptive safe zone on pure `#000000`.
+  - **AMOLED Dark**, **Neon Glass**, and **Minimal Mono** built-in variants with Android 13+ monochrome themed icons.
+  - Note: Some OEM launchers take 2–10 seconds (or returning to the home screen) to refresh the icon after switching.
+- **Vision & Latency:** Safe `Delegate.GPU` probe with automatic `Delegate.CPU` fallback (on init errors or sustained `> 120ms` EMA), circular-buffer `p50`/`p95` inference latency metrics, and low-light detection with gentle CameraX exposure compensation.
+- **Signal Processing & Custom Studio:** Adaptive per-landmark 3D `OneEuroFilter` (21 reusable filters/hand), hysteresis enter/exit gating (`IDLE`/`ARMED`/`TRIGGERED`/`COOLDOWN`), motion-energy gate, variance-weighted static template matching, and velocity-fused, path-length-normalized Sakoe-Chiba DTW with idle-frame motion trimming.
+- **Air Mouse & Overlay:** 150ms anti-jitter pinch cursor X/Y freeze window, sticky dead zone, velocity acceleration curve, `CursorStyle.NEON`, sleek AMOLED Liquid Glass floating panel, and toggleable `HapticFeedbackHelper` ticks.
+- **Flagship UI:** AMOLED `#000000` Liquid Glass cards (zero heavy `RenderEffect` blur), pulsing hero status ring, fingertip velocity trail & pinch-distance arc on `LiveSkeletonCanvas`, real installed app icons in Profiles, and `App Icon` / `Haptics` controls in Settings.
+
 ## MediaPipe Model Setup
 
 AeroFlow bundles the official MediaPipe float16 Hand Landmarker model at `app/src/main/assets/hand_landmarker.task` (~7.5 MiB). To download or refresh it:

@@ -9,9 +9,15 @@ import kotlin.math.roundToLong
  */
 class CameraMetricsTracker(
     private val fpsWindowMs: Long = 1_000L,
-    private val latencyEmaAlpha: Float = 0.25f
+    private val latencyEmaAlpha: Float = 0.25f,
+    private val latencyWindowSize: Int = DEFAULT_LATENCY_WINDOW_SIZE
 ) {
+    private val safeWindowSize = latencyWindowSize.coerceAtLeast(1)
     private val frameTimestamps = ArrayDeque<Long>()
+    private val latencySamples = LongArray(safeWindowSize)
+    private val latencyScratch = LongArray(safeWindowSize)
+    private var latencyWriteIndex: Int = 0
+    private var latencySampleCount: Int = 0
     private var emaInferenceMs: Float = 0f
     private var hasLatencySample: Boolean = false
     private var droppedFrames: Long = 0L
@@ -44,16 +50,23 @@ class CameraMetricsTracker(
     }
 
     /**
-     * Records a measured inference duration in milliseconds and updates the EMA.
+     * Records a measured inference duration in milliseconds and updates both the EMA
+     * and the bounded circular percentile buffer without allocating.
      */
     @Synchronized
     fun recordInferenceLatency(latencyMs: Long) {
-        val clamped = latencyMs.coerceAtLeast(0L).toFloat()
+        val clampedLong = latencyMs.coerceAtLeast(0L)
+        val clamped = clampedLong.toFloat()
         emaInferenceMs = if (!hasLatencySample) {
             hasLatencySample = true
             clamped
         } else {
             latencyEmaAlpha * clamped + (1f - latencyEmaAlpha) * emaInferenceMs
+        }
+        latencySamples[latencyWriteIndex] = clampedLong
+        latencyWriteIndex = (latencyWriteIndex + 1) % safeWindowSize
+        if (latencySampleCount < safeWindowSize) {
+            latencySampleCount++
         }
     }
 
@@ -91,6 +104,21 @@ class CameraMetricsTracker(
     @Synchronized
     fun currentInferenceLatencyMs(): Long = emaInferenceMs.roundToLong()
 
+    /**
+     * Computes the median (p50) inference latency from the circular sample buffer.
+     */
+    @Synchronized
+    fun currentLatencyP50Ms(): Float = computePercentile(0.50f)
+
+    /**
+     * Computes the 95th-percentile (p95) inference latency from the circular sample buffer.
+     */
+    @Synchronized
+    fun currentLatencyP95Ms(): Float = computePercentile(0.95f)
+
+    @Synchronized
+    fun currentLatencySampleCount(): Int = latencySampleCount
+
     @Synchronized
     fun currentLuminance(): Float = lastLuminance
 
@@ -98,14 +126,25 @@ class CameraMetricsTracker(
     fun currentLightingStatus(): LightingStatus = LightingEstimator.classify(lastLuminance)
 
     @Synchronized
+    fun isLowLightDetected(): Boolean {
+        val status = LightingEstimator.classify(lastLuminance)
+        return status == LightingStatus.TOO_DARK || status == LightingStatus.LOW
+    }
+
+    @Synchronized
     fun isHandVisible(): Boolean = handsDetected > 0
 
     @Synchronized
     fun snapshot(
         nowMs: Long = lastTimestampMs,
-        thermalStatus: String = "NORMAL"
+        thermalStatus: String = "NORMAL",
+        gpuDelegateActive: Boolean = false,
+        lowLightDetected: Boolean = isLowLightDetected(),
+        exposureCompensationActive: Boolean = false
     ): DiagnosticMetrics {
         val fps = currentFps(nowMs)
+        val p50 = computePercentile(0.50f)
+        val p95 = computePercentile(0.95f)
         return DiagnosticMetrics(
             cameraFps = fps,
             inferenceTimeMs = emaInferenceMs.roundToLong(),
@@ -114,13 +153,22 @@ class CameraMetricsTracker(
             handsDetected = handsDetected,
             droppedFrames = droppedFrames,
             thermalStatus = thermalStatus,
-            timestampMs = nowMs
+            timestampMs = nowMs,
+            latencyP50Ms = p50,
+            latencyP95Ms = p95,
+            gpuDelegateActive = gpuDelegateActive,
+            lowLightDetected = lowLightDetected,
+            exposureCompensationActive = exposureCompensationActive
         )
     }
 
     @Synchronized
     fun reset() {
         frameTimestamps.clear()
+        latencySamples.fill(0L)
+        latencyScratch.fill(0L)
+        latencyWriteIndex = 0
+        latencySampleCount = 0
         emaInferenceMs = 0f
         hasLatencySample = false
         droppedFrames = 0L
@@ -131,10 +179,27 @@ class CameraMetricsTracker(
         lastTimestampMs = 0L
     }
 
+    private fun computePercentile(percentile: Float): Float {
+        val count = latencySampleCount
+        if (count == 0) return 0f
+        System.arraycopy(latencySamples, 0, latencyScratch, 0, count)
+        java.util.Arrays.sort(latencyScratch, 0, count)
+        val p = percentile.coerceIn(0f, 1f)
+        val rawIndex = (p * (count - 1))
+        val lower = rawIndex.toInt().coerceIn(0, count - 1)
+        val upper = (lower + 1).coerceAtMost(count - 1)
+        val frac = rawIndex - lower
+        return latencyScratch[lower] + (latencyScratch[upper] - latencyScratch[lower]) * frac
+    }
+
     private fun pruneOldTimestamps(nowMs: Long) {
         val cutoff = nowMs - fpsWindowMs
         while (frameTimestamps.isNotEmpty() && frameTimestamps.first() < cutoff) {
             frameTimestamps.removeFirst()
         }
+    }
+
+    companion object {
+        const val DEFAULT_LATENCY_WINDOW_SIZE: Int = 60
     }
 }

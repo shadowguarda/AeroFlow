@@ -18,14 +18,21 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.aeroflow.core.model.HandFrame
 import com.aeroflow.core.model.HandLandmarkIndex
+import com.aeroflow.core.model.HysteresisState
+import com.aeroflow.core.model.Point3D
 import com.aeroflow.ui.theme.LocalAeroGlass
+import kotlin.math.atan2
+import kotlin.math.sqrt
 
 private val HAND_BONE_CONNECTIONS: List<Pair<Int, Int>> = listOf(
     // Thumb
@@ -52,7 +59,7 @@ private val FINGERTIP_INDICES = setOf(
 
 /**
  * Draws a real 21-point hand landmark skeleton with bone lines, joints, palm normal indicator,
- * handedness, confidence, FPS, and inference latency overlays.
+ * fading fingertip velocity trail, pinch-distance arc, hysteresis state badge, FPS, and p50/p95 latency.
  */
 @Composable
 fun LiveSkeletonCanvas(
@@ -62,27 +69,48 @@ fun LiveSkeletonCanvas(
     modifier: Modifier = Modifier,
     height: Dp = 200.dp,
     gestureLabel: String? = null,
-    confidence: Float = 0f
+    confidence: Float = 0f,
+    hysteresisState: HysteresisState = HysteresisState.IDLE,
+    fingertipTrail: List<Point3D> = emptyList(),
+    pinchDistanceRatio: Float = 1f,
+    latencyP50Ms: Float = 0f,
+    latencyP95Ms: Float = 0f
 ) {
     val glass = LocalAeroGlass.current
     val primary = MaterialTheme.colorScheme.primary
     val shape = RoundedCornerShape(16.dp)
     val primaryFrame = handFrames.firstOrNull { it.isValid }
+    val borderBrush = if (primaryFrame != null) {
+        Brush.verticalGradient(
+            listOf(glass.ambientBlue.copy(alpha = 0.7f), glass.ambientPurple.copy(alpha = 0.45f))
+        )
+    } else {
+        Brush.verticalGradient(
+            listOf(glass.cardHighlightTop, glass.cardBorder)
+        )
+    }
+
+    val hysteresisColor = when (hysteresisState) {
+        HysteresisState.IDLE -> Color(0xFF94A3B8)
+        HysteresisState.ARMED -> glass.ambientBlue
+        HysteresisState.TRIGGERED -> glass.success
+        HysteresisState.COOLDOWN -> glass.warning
+    }
 
     Box(
         modifier = modifier
             .fillMaxWidth()
             .height(height)
             .clip(shape)
-            .background(if (glass.isDark) Color(0xFF05070B) else Color(0xFF0F172A))
-            .border(1.dp, if (primaryFrame != null) glass.accentBorder else glass.cardBorder, shape)
+            .background(if (glass.isDark) Color(0xFF04050A) else Color(0xFF0F172A))
+            .border(1.dp, borderBrush, shape)
     ) {
         Canvas(modifier = Modifier.fillMaxSize().padding(14.dp)) {
             val w = size.width
             val h = size.height
 
             // Subtle reference grid
-            val gridColor = Color(0x14FFFFFF)
+            val gridColor = Color(0x12FFFFFF)
             for (i in 1..3) {
                 val x = w * i / 4f
                 val y = h * i / 4f
@@ -90,8 +118,35 @@ fun LiveSkeletonCanvas(
                 drawLine(gridColor, Offset(0f, y), Offset(w, y), strokeWidth = 1f)
             }
 
+            // Fingertip velocity trail (fading electric-blue -> purple polyline)
+            if (fingertipTrail.size >= 2) {
+                val mirror = primaryFrame?.isMirrored ?: true
+                val count = fingertipTrail.size
+                for (i in 0 until count - 1) {
+                    val t = (i + 1).toFloat() / count.toFloat()
+                    val a = fingertipTrail[i]
+                    val b = fingertipTrail[i + 1]
+                    val ax = (if (mirror) 1f - a.x else a.x).coerceIn(0f, 1f) * w
+                    val ay = a.y.coerceIn(0f, 1f) * h
+                    val bx = (if (mirror) 1f - b.x else b.x).coerceIn(0f, 1f) * w
+                    val by = b.y.coerceIn(0f, 1f) * h
+                    val segColor = lerpColor(
+                        glass.ambientPurple.copy(alpha = t * 0.55f),
+                        glass.ambientBlue.copy(alpha = t * 0.9f),
+                        t
+                    )
+                    drawLine(
+                        color = segColor,
+                        start = Offset(ax, ay),
+                        end = Offset(bx, by),
+                        strokeWidth = 2f + t * 5f,
+                        cap = StrokeCap.Round
+                    )
+                }
+            }
+
             handFrames.filter { it.isValid }.forEachIndexed { handIdx, frame ->
-                val boneColor = if (handIdx == 0) primary.copy(alpha = 0.85f) else Color(0xFF818CF8).copy(alpha = 0.8f)
+                val boneColor = if (handIdx == 0) primary.copy(alpha = 0.88f) else glass.ambientPurple.copy(alpha = 0.82f)
                 val pts = frame.landmarks.map { lm ->
                     val px = (if (frame.isMirrored) 1f - lm.x else lm.x).coerceIn(0f, 1f) * w
                     val py = lm.y.coerceIn(0f, 1f) * h
@@ -109,6 +164,41 @@ fun LiveSkeletonCanvas(
                     )
                 }
 
+                // Pinch-distance arc between thumb tip (4) and index tip (8)
+                if (handIdx == 0) {
+                    val thumbPt = pts[HandLandmarkIndex.THUMB_TIP]
+                    val indexPt = pts[HandLandmarkIndex.INDEX_TIP]
+                    val midX = (thumbPt.x + indexPt.x) * 0.5f
+                    val midY = (thumbPt.y + indexPt.y) * 0.5f
+                    val dx = indexPt.x - thumbPt.x
+                    val dy = indexPt.y - thumbPt.y
+                    val dist = sqrt(dx * dx + dy * dy)
+                    val pinchCloseness = (1f - pinchDistanceRatio.coerceIn(0f, 1f))
+                    val arcColor = when {
+                        pinchDistanceRatio < 0.35f -> glass.success
+                        pinchDistanceRatio < 0.6f -> glass.ambientBlue
+                        else -> glass.ambientPurple.copy(alpha = 0.65f)
+                    }
+                    val arcRadius = (dist * 0.55f).coerceIn(14f, 44f)
+                    val startAngle = Math.toDegrees(atan2(dy.toDouble(), dx.toDouble())).toFloat() - 55f
+                    drawLine(
+                        color = arcColor.copy(alpha = 0.45f),
+                        start = thumbPt,
+                        end = indexPt,
+                        strokeWidth = 2f + pinchCloseness * 2.5f,
+                        cap = StrokeCap.Round
+                    )
+                    drawArc(
+                        color = arcColor,
+                        startAngle = startAngle,
+                        sweepAngle = 110f + pinchCloseness * 140f,
+                        useCenter = false,
+                        topLeft = Offset(midX - arcRadius, midY - arcRadius),
+                        size = Size(arcRadius * 2f, arcRadius * 2f),
+                        style = Stroke(width = 3f, cap = StrokeCap.Round)
+                    )
+                }
+
                 // Draw palm normal indicator from palm centroid
                 val wrist = frame.landmarks[HandLandmarkIndex.WRIST]
                 val indexMcp = frame.landmarks[HandLandmarkIndex.INDEX_MCP]
@@ -122,7 +212,7 @@ fun LiveSkeletonCanvas(
                 val vy = pinkyMcp.y - wrist.y
                 val nx = (uy * (pinkyMcp.z - wrist.z)) - ((indexMcp.z - wrist.z) * vy)
                 val ny = ((indexMcp.z - wrist.z) * vx) - (ux * (pinkyMcp.z - wrist.z))
-                val normalLen = kotlin.math.sqrt(nx * nx + ny * ny).coerceAtLeast(1e-4f)
+                val normalLen = sqrt(nx * nx + ny * ny).coerceAtLeast(1e-4f)
                 val drawDirX = (if (frame.isMirrored) -nx else nx) / normalLen
                 val drawDirY = ny / normalLen
                 drawLine(
@@ -145,7 +235,7 @@ fun LiveSkeletonCanvas(
                     }
                     val color = when {
                         isTip -> Color.White
-                        isWrist -> Color(0xFF10B981)
+                        isWrist -> glass.success
                         else -> boneColor
                     }
                     drawCircle(color = color, radius = radius, center = pt)
@@ -153,7 +243,7 @@ fun LiveSkeletonCanvas(
             }
         }
 
-        // Top telemetry row
+        // Top telemetry row: handedness + FPS + p50/p95 latency
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -167,11 +257,38 @@ fun LiveSkeletonCanvas(
             } else {
                 "NO HAND"
             }
-            OverlayChip(text = handText, color = if (primaryFrame != null) primary else Color(0xFF94A3B8))
-            OverlayChip(
-                text = "%.1f FPS • %d ms".format(fps, inferenceTimeMs),
-                color = Color(0xFFE2E8F0)
-            )
+            OverlayChip(text = handText, color = if (primaryFrame != null) glass.ambientBlue else Color(0xFF94A3B8))
+
+            val latencyText = if (latencyP50Ms > 0f || latencyP95Ms > 0f) {
+                "%.1f FPS • p50 %.0f / p95 %.0f ms".format(fps, latencyP50Ms, latencyP95Ms)
+            } else {
+                "%.1f FPS • %d ms".format(fps, inferenceTimeMs)
+            }
+            OverlayChip(text = latencyText, color = Color(0xFFE2E8F0))
+        }
+
+        // Bottom row: Hysteresis badge + matched gesture
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .align(Alignment.BottomCenter)
+                .padding(horizontal = 10.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            OverlayChip(text = hysteresisState.name, color = hysteresisColor)
+            if (primaryFrame != null && !gestureLabel.isNullOrBlank()) {
+                val confPct = (confidence * 100).toInt()
+                OverlayChip(
+                    text = if (confPct > 0) "$gestureLabel ($confPct%)" else gestureLabel,
+                    color = glass.success
+                )
+            } else if (primaryFrame != null) {
+                OverlayChip(
+                    text = "PINCH %.2f".format(pinchDistanceRatio),
+                    color = if (pinchDistanceRatio < 0.35f) glass.success else glass.ambientPurple
+                )
+            }
         }
 
         if (primaryFrame == null) {
@@ -181,20 +298,18 @@ fun LiveSkeletonCanvas(
                 color = Color(0xFF94A3B8),
                 modifier = Modifier.align(Alignment.Center)
             )
-        } else if (!gestureLabel.isNullOrBlank()) {
-            Box(
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(bottom = 8.dp)
-            ) {
-                val confPct = (confidence * 100).toInt()
-                OverlayChip(
-                    text = if (confPct > 0) "$gestureLabel ($confPct%)" else gestureLabel,
-                    color = Color(0xFF10B981)
-                )
-            }
         }
     }
+}
+
+private fun lerpColor(start: Color, end: Color, fraction: Float): Color {
+    val t = fraction.coerceIn(0f, 1f)
+    return Color(
+        red = start.red + (end.red - start.red) * t,
+        green = start.green + (end.green - start.green) * t,
+        blue = start.blue + (end.blue - start.blue) * t,
+        alpha = start.alpha + (end.alpha - start.alpha) * t
+    )
 }
 
 @Composable
@@ -202,8 +317,8 @@ private fun OverlayChip(text: String, color: Color) {
     Box(
         modifier = Modifier
             .clip(RoundedCornerShape(999.dp))
-            .background(Color(0x99000000))
-            .border(1.dp, color.copy(alpha = 0.45f), RoundedCornerShape(999.dp))
+            .background(Color(0xA6000000))
+            .border(1.dp, color.copy(alpha = 0.5f), RoundedCornerShape(999.dp))
             .padding(horizontal = 8.dp, vertical = 3.dp)
     ) {
         Text(

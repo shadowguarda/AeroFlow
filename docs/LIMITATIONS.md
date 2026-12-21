@@ -69,3 +69,9 @@ AeroFlow is built strictly with public Android APIs (no root, no Xposed, no hidd
   - Fast flicks/waves in low light produce motion blur that can temporarily drop landmarks from MediaPipe, causing missed triggers.
 - **False positives (phantom triggers):**
   - Bystanders, faces/skin-toned backgrounds, or casual hand movement while typing/eating can resemble gesture poses. Always keep the **quick-toggle overlay pill** accessible or use **pause / screen-off** safeguards.
+
+## 7. Dynamic Launcher Icon Refresh Delay
+
+- **OEM launcher caching (`<activity-alias>`):**
+  - Switching AeroFlow's app icon uses `PackageManager.setComponentEnabledSetting(..., DONT_KILL_APP)`. Some OEM launchers (MIUI/HyperOS, One UI, ColorOS, Nova/Lawnchair) cache shortcut icons aggressively and may take **2–10 seconds**—or require returning to the home screen or reopening the app drawer—before displaying the updated icon.
+  - On certain launchers, pinning a shortcut or adding AeroFlow to a folder may temporarily reset its icon badge after an alias switch.

@@ -7,6 +7,7 @@ import android.os.SystemClock
 import android.util.Log
 import android.util.Size
 import android.view.Surface
+import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.ImageProxy
@@ -78,6 +79,15 @@ class CameraXHandTracker(
     private val _lightingStatus = MutableStateFlow(LightingStatus.GOOD)
     val lightingStatus: StateFlow<LightingStatus> = _lightingStatus.asStateFlow()
 
+    private val _lowLightDetected = MutableStateFlow(false)
+    val lowLightDetected: StateFlow<Boolean> = _lowLightDetected.asStateFlow()
+
+    private val _exposureCompensationActive = MutableStateFlow(false)
+    val exposureCompensationActive: StateFlow<Boolean> = _exposureCompensationActive.asStateFlow()
+
+    private val _gpuDelegateActive = MutableStateFlow(false)
+    val gpuDelegateActive: StateFlow<Boolean> = _gpuDelegateActive.asStateFlow()
+
     private val _isHandVisible = MutableStateFlow(false)
     val isHandVisible: StateFlow<Boolean> = _isHandVisible.asStateFlow()
 
@@ -87,9 +97,12 @@ class CameraXHandTracker(
     private val throttler = FrameThrottler(PerformancePreset.BALANCED)
     private val metricsTracker = CameraMetricsTracker()
     private val frameConverter = BitmapFrameConverter()
+    private val exposurePolicy = ExposureCompensationPolicy()
     private val inferenceInFlight = AtomicBoolean(false)
 
     private var cameraProvider: ProcessCameraProvider? = null
+    @Volatile
+    private var activeCamera: Camera? = null
     private var analysisUseCase: ImageAnalysis? = null
     private var previewUseCase: Preview? = null
     private var previewSurfaceProvider: Preview.SurfaceProvider? = null
@@ -125,6 +138,9 @@ class CameraXHandTracker(
             throttler.updatePreset(preset)
             throttler.reset()
             metricsTracker.reset()
+            exposurePolicy.reset()
+            _lowLightDetected.value = false
+            _exposureCompensationActive.value = false
             inferenceInFlight.set(false)
 
             val executor = Executors.newSingleThreadExecutor { runnable ->
@@ -150,6 +166,7 @@ class CameraXHandTracker(
                 mirrored = shouldMirrorFrames()
             )
             landmarkerRunner = runner
+            _gpuDelegateActive.value = runner.isGpuDelegateActive
 
             val provider = obtainCameraProvider()
             cameraProvider = provider
@@ -213,7 +230,10 @@ class CameraXHandTracker(
             metricsTracker.recordHandsDetected(0)
             _metrics.value = metricsTracker.snapshot(
                 nowMs = SystemClock.uptimeMillis(),
-                thermalStatus = readThermalStatus()
+                thermalStatus = readThermalStatus(),
+                gpuDelegateActive = _gpuDelegateActive.value,
+                lowLightDetected = _lowLightDetected.value,
+                exposureCompensationActive = _exposureCompensationActive.value
             )
         }
     }
@@ -304,7 +324,7 @@ class CameraXHandTracker(
         analysisUseCase = analysis
 
         val surfaceProvider = previewSurfaceProvider
-        if (surfaceProvider != null) {
+        val boundCamera = if (surfaceProvider != null) {
             val preview = Preview.Builder()
                 .setTargetRotation(rotation)
                 .build()
@@ -315,6 +335,9 @@ class CameraXHandTracker(
             previewUseCase = null
             provider.bindToLifecycle(lifecycleOwner, selector, analysis)
         }
+        activeCamera = boundCamera
+        exposurePolicy.reset()
+        _exposureCompensationActive.value = false
     }
 
     private fun analyzeFrame(imageProxy: ImageProxy) {
@@ -347,8 +370,7 @@ class CameraXHandTracker(
             val mirrored = shouldMirrorFrames()
             val converted = frameConverter.convert(imageProxy, mirrorHorizontally = mirrored)
 
-            _luminance.value = converted.luminance
-            _lightingStatus.value = LightingEstimator.classify(converted.luminance)
+            updateLightingAndExposure(converted.luminance)
 
             val submitted = runner.detectAsync(
                 bitmap = converted.bitmap,
@@ -373,6 +395,9 @@ class CameraXHandTracker(
     private fun handleDetectionResult(bundle: HandDetectionBundle) {
         inferenceInFlight.set(false)
 
+        val gpuActive = landmarkerRunner?.isGpuDelegateActive ?: false
+        _gpuDelegateActive.value = gpuActive
+
         metricsTracker.recordFrameProcessed(
             timestampMs = bundle.timestampMs,
             width = bundle.frameWidth,
@@ -383,22 +408,70 @@ class CameraXHandTracker(
         metricsTracker.recordHandsDetected(bundle.frames.size)
         metricsTracker.setDroppedFrames(throttler.totalDroppedFrames)
 
+        val status = LightingEstimator.classify(bundle.averageLuminance)
+        val isLowLight = status == LightingStatus.TOO_DARK || status == LightingStatus.LOW
+
         _isHandVisible.value = bundle.frames.isNotEmpty()
         _luminance.value = bundle.averageLuminance
-        _lightingStatus.value = LightingEstimator.classify(bundle.averageLuminance)
+        _lightingStatus.value = status
+        _lowLightDetected.value = isLowLight
         _metrics.value = metricsTracker.snapshot(
             nowMs = bundle.timestampMs,
-            thermalStatus = readThermalStatus()
+            thermalStatus = readThermalStatus(),
+            gpuDelegateActive = gpuActive,
+            lowLightDetected = isLowLight,
+            exposureCompensationActive = _exposureCompensationActive.value
         )
 
         _handFrames.tryEmit(bundle.frames)
+    }
+
+    private fun updateLightingAndExposure(luminance: Float) {
+        val status = LightingEstimator.classify(luminance)
+        val isLowLight = status == LightingStatus.TOO_DARK || status == LightingStatus.LOW
+        _luminance.value = luminance
+        _lightingStatus.value = status
+        _lowLightDetected.value = isLowLight
+
+        val camera = activeCamera ?: return
+        val exposureState = try {
+            camera.cameraInfo.exposureState
+        } catch (_: Throwable) {
+            return
+        }
+        val range = exposureState.exposureCompensationRange
+        val newIndex = exposurePolicy.update(
+            luminance = luminance,
+            supported = exposureState.isExposureCompensationSupported,
+            minIndex = range.lower,
+            maxIndex = range.upper
+        )
+        if (newIndex != null) {
+            try {
+                camera.cameraControl.setExposureCompensationIndex(newIndex)
+                _exposureCompensationActive.value = newIndex != 0
+            } catch (t: Throwable) {
+                Log.w(TAG, "Failed to update exposure compensation index to $newIndex", t)
+            }
+        }
     }
 
     private fun stopInternal() {
         _isRunning.value = false
         _isPaused.value = false
         _isHandVisible.value = false
+        _gpuDelegateActive.value = false
+        _lowLightDetected.value = false
+        _exposureCompensationActive.value = false
         inferenceInFlight.set(false)
+        exposurePolicy.reset()
+
+        try {
+            activeCamera?.cameraControl?.setExposureCompensationIndex(0)
+        } catch (_: Throwable) {
+            // Best-effort reset on teardown.
+        }
+        activeCamera = null
 
         try {
             analysisUseCase?.clearAnalyzer()

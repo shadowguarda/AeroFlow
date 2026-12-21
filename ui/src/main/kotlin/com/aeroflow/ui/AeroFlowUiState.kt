@@ -1,6 +1,8 @@
 package com.aeroflow.ui
 
+import android.graphics.drawable.Drawable
 import com.aeroflow.core.model.ActionConfig
+import com.aeroflow.core.model.AppIconVariant
 import com.aeroflow.core.model.AppProfile
 import com.aeroflow.core.model.AppSettings
 import com.aeroflow.core.model.BuiltInGesture
@@ -10,7 +12,9 @@ import com.aeroflow.core.model.GestureEvent
 import com.aeroflow.core.model.GestureMapping
 import com.aeroflow.core.model.GestureMode
 import com.aeroflow.core.model.HandFrame
+import com.aeroflow.core.model.HysteresisState
 import com.aeroflow.core.model.PerformancePreset
+import com.aeroflow.core.model.Point3D
 
 enum class AeroFlowTab(val label: String) {
     HOME("Home"),
@@ -70,7 +74,12 @@ data class AeroFlowUiState(
     val recordingStatus: RecordingStatus = RecordingStatus(),
     val sessionGestureCount: Int = 0,
     val showCalibrationWizard: Boolean = false,
-    val statusBannerMessage: String? = null
+    val statusBannerMessage: String? = null,
+    // Phase 2 live signals & optional app icon loader
+    val hysteresisState: HysteresisState = HysteresisState.IDLE,
+    val fingertipTrail: List<Point3D> = emptyList(),
+    val pinchDistanceRatio: Float = 1f,
+    val appIconLoader: ((String) -> Drawable?)? = null
 )
 
 /**
@@ -121,4 +130,8 @@ interface AeroFlowUiActions {
     fun onOpenCalibrationWizard()
     fun onCloseCalibrationWizard(completed: Boolean)
     fun onDismissBanner()
+
+    // Phase 2 appearance & haptics
+    fun onAppIconChanged(variant: AppIconVariant) {}
+    fun onHapticsToggled(enabled: Boolean) {}
 }

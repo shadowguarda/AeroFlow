@@ -1,7 +1,11 @@
 package com.aeroflow.ui.screens
 
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -11,9 +15,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Apps
@@ -24,6 +31,9 @@ import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.Upload
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.core.graphics.drawable.toBitmap
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
@@ -120,46 +130,58 @@ fun ProfilesScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Text(
-                                    text = profile.name,
-                                    style = MaterialTheme.typography.titleLarge,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                                if (profile.isDefault) {
-                                    StatusPill(
-                                        label = "Default",
-                                        active = true,
-                                        activeColor = MaterialTheme.colorScheme.primary
+                        Row(
+                            modifier = Modifier.weight(1f),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            AppIconBadge(
+                                packageName = profile.targetPackages.firstOrNull(),
+                                label = profile.name,
+                                iconLoader = state.appIconLoader,
+                                size = 40.dp
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Text(
+                                        text = profile.name,
+                                        style = MaterialTheme.typography.titleLarge,
+                                        color = MaterialTheme.colorScheme.onSurface
                                     )
-                                } else if (isActive) {
-                                    StatusPill(
-                                        label = "Active",
-                                        active = true,
-                                        activeColor = glass.success,
-                                        icon = Icons.Rounded.CheckCircle
-                                    )
+                                    if (profile.isDefault) {
+                                        StatusPill(
+                                            label = "Default",
+                                            active = true,
+                                            activeColor = MaterialTheme.colorScheme.primary
+                                        )
+                                    } else if (isActive) {
+                                        StatusPill(
+                                            label = "Active",
+                                            active = true,
+                                            activeColor = glass.success,
+                                            icon = Icons.Rounded.CheckCircle
+                                        )
+                                    }
                                 }
+                                Spacer(Modifier.height(2.dp))
+                                Text(
+                                    text = if (profile.targetPackages.isEmpty()) {
+                                        "Applies everywhere when no app profile matches"
+                                    } else {
+                                        "${profile.targetPackages.size} app(s): ${profile.targetPackages.take(2).joinToString(", ")}"
+                                    },
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = glass.subtleText
+                                )
+                                Text(
+                                    text = "${profile.mappings.size} gesture mappings",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
                             }
-                            Spacer(Modifier.height(2.dp))
-                            Text(
-                                text = if (profile.targetPackages.isEmpty()) {
-                                    "Applies everywhere when no app profile matches"
-                                } else {
-                                    "${profile.targetPackages.size} app(s): ${profile.targetPackages.take(2).joinToString(", ")}"
-                                },
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = glass.subtleText
-                            )
-                            Text(
-                                text = "${profile.mappings.size} gesture mappings",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.primary
-                            )
                         }
                         Switch(
                             checked = profile.enabled,
@@ -211,6 +233,7 @@ fun ProfilesScreen(
             initialSmartScroll = true,
             initialAirMouse = false,
             installedApps = state.installedApps,
+            appIconLoader = state.appIconLoader,
             onDismiss = { showCreateDialog = false },
             onSave = { name, packages, _, _ ->
                 actions.onCreateProfile(name, packages)
@@ -227,6 +250,7 @@ fun ProfilesScreen(
             initialSmartScroll = profile.smartScrollEnabled,
             initialAirMouse = profile.airMouseEnabled,
             installedApps = state.installedApps,
+            appIconLoader = state.appIconLoader,
             onDismiss = { editingProfile = null },
             onSave = { name, packages, smartScroll, airMouse ->
                 actions.onUpdateProfile(
@@ -245,6 +269,47 @@ fun ProfilesScreen(
 }
 
 @Composable
+private fun AppIconBadge(
+    packageName: String?,
+    label: String,
+    iconLoader: ((String) -> android.graphics.drawable.Drawable?)?,
+    size: androidx.compose.ui.unit.Dp = 36.dp
+) {
+    val glass = LocalAeroGlass.current
+    val bitmap = remember(packageName, iconLoader) {
+        if (packageName.isNullOrBlank() || iconLoader == null) null
+        else runCatching { iconLoader(packageName)?.toBitmap(width = 96, height = 96)?.asImageBitmap() }.getOrNull()
+    }
+    if (bitmap != null) {
+        Image(
+            bitmap = bitmap,
+            contentDescription = label,
+            modifier = Modifier
+                .size(size)
+                .clip(RoundedCornerShape(10.dp))
+                .border(1.dp, glass.cardBorder, RoundedCornerShape(10.dp))
+        )
+    } else {
+        val initial = label.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "A"
+        Box(
+            modifier = Modifier
+                .size(size)
+                .clip(RoundedCornerShape(10.dp))
+                .background(glass.ambientPurple.copy(alpha = 0.2f))
+                .border(1.dp, glass.ambientPurple.copy(alpha = 0.5f), RoundedCornerShape(10.dp)),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = initial,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+        }
+    }
+}
+
+@Composable
 private fun ProfileEditorDialog(
     title: String,
     initialName: String,
@@ -252,6 +317,7 @@ private fun ProfileEditorDialog(
     initialSmartScroll: Boolean,
     initialAirMouse: Boolean,
     installedApps: List<InstalledAppInfo>,
+    appIconLoader: ((String) -> android.graphics.drawable.Drawable?)?,
     onDismiss: () -> Unit,
     onSave: (String, List<String>, Boolean, Boolean) -> Unit
 ) {
@@ -309,7 +375,7 @@ private fun ProfileEditorDialog(
                                         selectedPackages = next
                                         packageInput = next.joinToString(", ")
                                     }
-                                    .padding(vertical = 2.dp),
+                                    .padding(vertical = 3.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Checkbox(
@@ -320,6 +386,13 @@ private fun ProfileEditorDialog(
                                         packageInput = next.joinToString(", ")
                                     }
                                 )
+                                AppIconBadge(
+                                    packageName = app.packageName,
+                                    label = app.label,
+                                    iconLoader = appIconLoader,
+                                    size = 30.dp
+                                )
+                                Spacer(Modifier.width(8.dp))
                                 Column {
                                     Text(app.label, style = MaterialTheme.typography.bodyMedium)
                                     Text(

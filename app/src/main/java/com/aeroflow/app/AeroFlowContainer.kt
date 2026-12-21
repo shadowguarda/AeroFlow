@@ -161,6 +161,7 @@ class AeroFlowContainer(context: Context) {
                 gestureEngine.updateSettings(settings)
                 actionDispatcher.updateSmartScrollConfig(settings.smartScrollConfig)
                 overlayManager.setAccentColor(settings.accentColor.hex.toInt())
+                overlayManager.setHapticsEnabled(settings.hapticsEnabled)
             }
         }
         // Keep custom gestures synced into the offline gesture engine

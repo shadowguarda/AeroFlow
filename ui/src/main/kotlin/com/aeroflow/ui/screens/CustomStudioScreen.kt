@@ -1,5 +1,7 @@
 package com.aeroflow.ui.screens
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -30,6 +32,7 @@ import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.Upload
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -190,20 +193,45 @@ fun CustomStudioScreen(
                         }
 
                         if (state.recordingStatus.isRecording) {
+                            Spacer(Modifier.height(12.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(14.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier.size(56.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    CircularProgressIndicator(
+                                        progress = { state.recordingStatus.progress.coerceIn(0f, 1f) },
+                                        modifier = Modifier.size(54.dp),
+                                        color = glass.ambientBlue,
+                                        trackColor = glass.pillBackground,
+                                        strokeWidth = 5.dp
+                                    )
+                                    Text(
+                                        text = "${(state.recordingStatus.progress.coerceIn(0f, 1f) * 100).toInt()}%",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                }
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = state.recordingStatus.statusMessage.ifBlank {
+                                            "Recording step ${state.recordingStatus.currentStep}/${state.recordingStatus.totalSteps}…"
+                                        },
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = glass.danger
+                                    )
+                                    Spacer(Modifier.height(4.dp))
+                                    LinearProgressIndicator(
+                                        progress = { state.recordingStatus.progress.coerceIn(0f, 1f) },
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                }
+                            }
                             Spacer(Modifier.height(10.dp))
-                            Text(
-                                text = state.recordingStatus.statusMessage.ifBlank {
-                                    "Recording step ${state.recordingStatus.currentStep}/${state.recordingStatus.totalSteps}…"
-                                },
-                                style = MaterialTheme.typography.labelLarge,
-                                color = glass.danger
-                            )
-                            Spacer(Modifier.height(6.dp))
-                            LinearProgressIndicator(
-                                progress = { state.recordingStatus.progress.coerceIn(0f, 1f) },
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                            Spacer(Modifier.height(8.dp))
                             OutlinedButton(
                                 onClick = actions::onStopRecordingSample,
                                 modifier = Modifier.fillMaxWidth()
@@ -353,6 +381,16 @@ private fun LiveTesterPanel(
     val matchedCustom = state.customGestures.firstOrNull { g ->
         latest?.identifier?.storageKey == "custom:${g.id}"
     }
+    val animatedConfidence by animateFloatAsState(
+        targetValue = (latest?.confidence ?: 0f).coerceIn(0f, 1f),
+        animationSpec = tween(durationMillis = 180),
+        label = "matchConfidence"
+    )
+    val animatedStability by animateFloatAsState(
+        targetValue = (latest?.stability ?: 0f).coerceIn(0f, 1f),
+        animationSpec = tween(durationMillis = 180),
+        label = "matchStability"
+    )
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -366,14 +404,27 @@ private fun LiveTesterPanel(
                 inferenceTimeMs = state.diagnostics.inferenceTimeMs,
                 gestureLabel = latest?.identifier?.displayName,
                 confidence = latest?.confidence ?: 0f,
-                height = 240.dp
+                hysteresisState = state.hysteresisState,
+                fingertipTrail = state.fingertipTrail,
+                pinchDistanceRatio = state.pinchDistanceRatio,
+                latencyP50Ms = state.diagnostics.latencyP50Ms,
+                latencyP95Ms = state.diagnostics.latencyP95Ms,
+                height = 246.dp
             )
         }
         item {
             GlassCard(highlighted = latest != null) {
                 SectionHeader(
                     title = latest?.identifier?.displayName ?: "No Match Yet",
-                    subtitle = "Assigned action: ${state.diagnostics.lastAction}"
+                    subtitle = "Assigned action: ${state.diagnostics.lastAction}",
+                    trailing = {
+                        StatusPill(
+                            label = state.hysteresisState.name,
+                            active = state.hysteresisState == com.aeroflow.core.model.HysteresisState.TRIGGERED,
+                            activeColor = glass.success,
+                            inactiveColor = glass.ambientBlue
+                        )
+                    }
                 )
                 Spacer(Modifier.height(10.dp))
                 Row(
@@ -382,21 +433,70 @@ private fun LiveTesterPanel(
                 ) {
                     MetricBadge(
                         label = "CONFIDENCE",
-                        value = "${((latest?.confidence ?: 0f) * 100).toInt()}%",
-                        modifier = Modifier.weight(1f)
+                        value = "${(animatedConfidence * 100).toInt()}%",
+                        modifier = Modifier.weight(1f),
+                        accent = glass.ambientBlue
                     )
                     MetricBadge(
                         label = "STABILITY",
-                        value = "${((latest?.stability ?: 0f) * 100).toInt()}%",
+                        value = "${(animatedStability * 100).toInt()}%",
                         modifier = Modifier.weight(1f),
                         accent = glass.success
                     )
                 }
                 Spacer(Modifier.height(10.dp))
-                LinearProgressIndicator(
-                    progress = { (latest?.stability ?: 0f).coerceIn(0f, 1f) },
-                    modifier = Modifier.fillMaxWidth()
+                Text(
+                    "Match Confidence",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = glass.subtleText
                 )
+                Spacer(Modifier.height(4.dp))
+                LinearProgressIndicator(
+                    progress = { animatedConfidence },
+                    modifier = Modifier.fillMaxWidth(),
+                    color = glass.ambientBlue
+                )
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "Stability",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = glass.subtleText
+                )
+                Spacer(Modifier.height(4.dp))
+                LinearProgressIndicator(
+                    progress = { animatedStability },
+                    modifier = Modifier.fillMaxWidth(),
+                    color = glass.success
+                )
+
+                val seqStep = latest?.activeSequenceStep ?: 0
+                val seqTotal = latest?.activeSequenceTotal ?: 0
+                if (seqTotal > 0) {
+                    Spacer(Modifier.height(10.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            "Multi-Step Sequence",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = glass.subtleText
+                        )
+                        Text(
+                            "Step $seqStep / $seqTotal",
+                            style = MaterialTheme.typography.labelLarge.copy(fontFamily = FontFamily.Monospace),
+                            color = glass.ambientPurple
+                        )
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    LinearProgressIndicator(
+                        progress = { (seqStep.toFloat() / seqTotal.toFloat()).coerceIn(0f, 1f) },
+                        modifier = Modifier.fillMaxWidth(),
+                        color = glass.ambientPurple
+                    )
+                }
+
                 if (matchedCustom != null) {
                     Spacer(Modifier.height(12.dp))
                     Button(

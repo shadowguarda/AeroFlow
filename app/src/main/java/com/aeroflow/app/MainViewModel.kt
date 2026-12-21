@@ -3,6 +3,7 @@ package com.aeroflow.app
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.drawable.Drawable
 import android.os.Build
 import android.provider.Settings
 import androidx.core.content.ContextCompat
@@ -12,6 +13,7 @@ import androidx.lifecycle.viewModelScope
 import com.aeroflow.accessibility.ActionMappingResolver
 import com.aeroflow.accessibility.ServiceBridge
 import com.aeroflow.core.model.ActionConfig
+import com.aeroflow.core.model.AppIconVariant
 import com.aeroflow.core.model.AppProfile
 import com.aeroflow.core.model.AppSettings
 import com.aeroflow.core.model.BuiltInGesture
@@ -37,6 +39,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Owns [AeroFlowUiState] and connects all UI intents to real repositories, engines,
@@ -46,7 +49,17 @@ class MainViewModel(
     private val container: AeroFlowContainer
 ) : ViewModel() {
 
-    private val _uiState = MutableStateFlow(AeroFlowUiState())
+    private val appIconCache = ConcurrentHashMap<String, Drawable?>()
+
+    private val appIconLoader: (String) -> Drawable? = { pkg ->
+        appIconCache.getOrPut(pkg) {
+            runCatching {
+                container.appContext.packageManager.getApplicationIcon(pkg)
+            }.getOrNull()
+        }
+    }
+
+    private val _uiState = MutableStateFlow(AeroFlowUiState(appIconLoader = appIconLoader))
     val uiState: StateFlow<AeroFlowUiState> = _uiState.asStateFlow()
 
     private var recordingJob: Job? = null
@@ -141,6 +154,24 @@ class MainViewModel(
                         sessionGestureCount = sessionCount
                     )
                 }
+            }
+        }
+
+        viewModelScope.launch {
+            container.gestureEngine.hysteresisState.collect { hState ->
+                _uiState.update { it.copy(hysteresisState = hState) }
+            }
+        }
+
+        viewModelScope.launch {
+            container.gestureEngine.fingertipTrail.collect { trail ->
+                _uiState.update { it.copy(fingertipTrail = trail) }
+            }
+        }
+
+        viewModelScope.launch {
+            container.gestureEngine.pinchDistanceRatio.collect { ratio ->
+                _uiState.update { it.copy(pinchDistanceRatio = ratio) }
             }
         }
 
@@ -453,6 +484,9 @@ class MainViewModel(
                         updatedAtMs = System.currentTimeMillis()
                     )
                 )
+                if (latestSettings.hapticsEnabled) {
+                    container.overlayManager.hapticFeedbackHelper.tickRecordingCapture()
+                }
                 showBanner("Saved sample #${targetDef.samples.size + 1} for \"${targetDef.name}\".")
             } finally {
                 _uiState.update { it.copy(recordingStatus = RecordingStatus()) }
@@ -578,6 +612,21 @@ class MainViewModel(
             updateSettings { it.copy(onboardingCompleted = true) }
             showBanner("Calibration complete.")
         }
+    }
+
+    fun setAppIconVariant(variant: AppIconVariant) {
+        updateSettings { it.copy(appIconVariant = variant) }
+        runCatching {
+            AppIconManager.applyVariant(container.appContext, variant)
+            showBanner("App icon set to ${variant.displayName}. Your launcher may take a few seconds to refresh.")
+        }.onFailure {
+            showBanner("Failed to switch app icon: ${it.message ?: "unknown error"}")
+        }
+    }
+
+    fun setHapticsEnabled(enabled: Boolean) {
+        updateSettings { it.copy(hapticsEnabled = enabled) }
+        container.overlayManager.setHapticsEnabled(enabled)
     }
 
     fun showBanner(message: String) {

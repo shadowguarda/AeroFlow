@@ -78,6 +78,9 @@ class BitmapFrameConverter {
         val outBmp = ensureOutputBitmap(outWidth, outHeight)
         val canvas = ensureOutputCanvas(outBmp)
 
+        // Rotate into upright display orientation FIRST, then mirror horizontally in
+        // display coordinates so front-camera landmarks match preview orientation
+        // consistently across 0°, 90°, 180°, and 270°.
         transformMatrix.reset()
         transformMatrix.postTranslate(-srcWidth / 2f, -srcHeight / 2f)
         transformMatrix.postRotate(rotationDegrees.toFloat())

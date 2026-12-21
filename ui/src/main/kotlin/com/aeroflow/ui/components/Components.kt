@@ -50,7 +50,23 @@ fun GlassCard(
 ) {
     val glass = LocalAeroGlass.current
     val shape = RoundedCornerShape(cornerRadius)
-    val borderColor = if (highlighted) glass.accentBorder else glass.cardBorder
+    val borderBrush = if (highlighted) {
+        Brush.verticalGradient(
+            colors = listOf(
+                glass.ambientBlue.copy(alpha = 0.72f),
+                glass.ambientPurple.copy(alpha = 0.42f),
+                glass.cardBorder
+            )
+        )
+    } else {
+        Brush.verticalGradient(
+            colors = listOf(
+                glass.cardHighlightTop,
+                glass.cardBorder,
+                glass.cardBorder.copy(alpha = 0.1f)
+            )
+        )
+    }
     val bgBrush = Brush.verticalGradient(
         colors = listOf(glass.cardTop, glass.cardBottom)
     )
@@ -65,7 +81,7 @@ fun GlassCard(
         modifier = modifier
             .clip(shape)
             .background(bgBrush)
-            .border(1.dp, borderColor, shape)
+            .border(1.dp, borderBrush, shape)
             .then(clickableModifier)
             .padding(contentPadding),
         content = content

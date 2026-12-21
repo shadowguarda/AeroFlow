@@ -156,6 +156,11 @@ class MainActivity : ComponentActivity() {
             viewModel.closeCalibrationWizard(completed)
 
         override fun onDismissBanner() = viewModel.dismissBanner()
+
+        override fun onAppIconChanged(variant: com.aeroflow.core.model.AppIconVariant) =
+            viewModel.setAppIconVariant(variant)
+
+        override fun onHapticsToggled(enabled: Boolean) = viewModel.setHapticsEnabled(enabled)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {

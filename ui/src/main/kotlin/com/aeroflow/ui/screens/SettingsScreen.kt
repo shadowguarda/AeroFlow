@@ -17,8 +17,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoFixHigh
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.DeleteForever
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Lock
@@ -40,9 +42,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.aeroflow.core.model.AccentColor
+import com.aeroflow.core.model.AppIconVariant
 import com.aeroflow.core.model.PerformancePreset
 import com.aeroflow.core.model.ThemeMode
 import com.aeroflow.ui.AeroFlowUiActions
@@ -129,6 +135,44 @@ fun SettingsScreen(
                         )
                     }
                 }
+                Spacer(Modifier.height(14.dp))
+                Text("App Icon", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                Text(
+                    "Some launchers may take a few seconds to refresh after switching icons.",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = glass.subtleText
+                )
+                Spacer(Modifier.height(8.dp))
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    AppIconVariant.entries.chunked(2).forEach { rowVariants ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            rowVariants.forEach { variant ->
+                                AppIconVariantCard(
+                                    variant = variant,
+                                    selected = s.appIconVariant == variant,
+                                    onClick = {
+                                        actions.onUpdateSettings { it.copy(appIconVariant = variant) }
+                                        actions.onAppIconChanged(variant)
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                        }
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                ToggleRow(
+                    title = "Haptic Feedback",
+                    subtitle = "Subtle vibration ticks on gesture triggers and pinch clicks",
+                    checked = s.hapticsEnabled,
+                    onCheckedChange = { enabled ->
+                        actions.onUpdateSettings { it.copy(hapticsEnabled = enabled, hapticFeedbackEnabled = enabled) }
+                        actions.onHapticsToggled(enabled)
+                    }
+                )
             }
         }
 
@@ -326,12 +370,20 @@ fun SettingsScreen(
                     title = "Live Diagnostics",
                     subtitle = "Real-time measured engine telemetry",
                     trailing = {
-                        StatusPill(
-                            label = if (state.isCameraActive) "Camera ON" else "Camera OFF",
-                            active = state.isCameraActive,
-                            activeColor = glass.success,
-                            inactiveColor = glass.subtleText
-                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            StatusPill(
+                                label = if (d.gpuDelegateActive) "GPU" else "CPU",
+                                active = d.gpuDelegateActive,
+                                activeColor = glass.ambientPurple,
+                                inactiveColor = glass.ambientBlue
+                            )
+                            StatusPill(
+                                label = if (state.isCameraActive) "Camera ON" else "Camera OFF",
+                                active = state.isCameraActive,
+                                activeColor = glass.success,
+                                inactiveColor = glass.subtleText
+                            )
+                        }
                     }
                 )
                 Spacer(Modifier.height(10.dp))
@@ -340,17 +392,31 @@ fun SettingsScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     MetricBadge("FPS", "%.1f".format(d.cameraFps), Modifier.weight(1f))
-                    MetricBadge("LATENCY", "${d.inferenceTimeMs} ms", Modifier.weight(1f))
-                    MetricBadge("DROPPED", "${d.droppedFrames}", Modifier.weight(1f), accent = glass.warning)
+                    MetricBadge("P50", "%.0f ms".format(d.latencyP50Ms), Modifier.weight(1f), accent = glass.ambientBlue)
+                    MetricBadge("P95", "%.0f ms".format(d.latencyP95Ms), Modifier.weight(1f), accent = glass.ambientPurple)
                 }
                 Spacer(Modifier.height(8.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    MetricBadge("LUMINANCE", "%.0f%%".format(state.currentLuminance * 100f), Modifier.weight(1f))
+                    MetricBadge("LATENCY", "${d.inferenceTimeMs} ms", Modifier.weight(1f))
+                    MetricBadge("DROPPED", "${d.droppedFrames}", Modifier.weight(1f), accent = glass.warning)
+                    MetricBadge("LUM", "%.0f%%".format(state.currentLuminance * 100f), Modifier.weight(1f))
+                }
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     MetricBadge("RES", "${d.frameWidth}x${d.frameHeight}", Modifier.weight(1f))
                     MetricBadge("THERMAL", d.thermalStatus, Modifier.weight(1f), accent = glass.success)
+                    MetricBadge(
+                        "EXPOSURE",
+                        if (d.exposureCompensationActive) "BOOST" else "AUTO",
+                        Modifier.weight(1f),
+                        accent = if (d.exposureCompensationActive) glass.warning else glass.subtleText
+                    )
                 }
             }
         }
@@ -453,5 +519,78 @@ fun SettingsScreen(
                 }
             }
         )
+    }
+}
+
+@Composable
+private fun AppIconVariantCard(
+    variant: AppIconVariant,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val glass = LocalAeroGlass.current
+    val shape = RoundedCornerShape(14.dp)
+    val previewBrush = when (variant) {
+        AppIconVariant.DEFAULT -> Brush.radialGradient(
+            listOf(Color(0xFF38BDF8), Color(0xFF000000))
+        )
+        AppIconVariant.AMOLED_DARK -> Brush.radialGradient(
+            listOf(Color(0xFFFFFFFF), Color(0xFF000000))
+        )
+        AppIconVariant.NEON_GLASS -> Brush.linearGradient(
+            listOf(Color(0xFF8B5CF6), Color(0xFF38BDF8))
+        )
+        AppIconVariant.MINIMAL_MONO -> Brush.linearGradient(
+            listOf(Color(0xFFE2E8F0), Color(0xFF111114))
+        )
+    }
+
+    Row(
+        modifier = modifier
+            .clip(shape)
+            .background(if (selected) glass.ambientBlue.copy(alpha = 0.14f) else glass.pillBackground)
+            .border(
+                width = if (selected) 1.5.dp else 1.dp,
+                color = if (selected) glass.ambientBlue else glass.cardBorder,
+                shape = shape
+            )
+            .clickable(onClick = onClick)
+            .padding(10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(34.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(previewBrush)
+                .border(1.dp, Color(0x44FFFFFF), RoundedCornerShape(10.dp)),
+            contentAlignment = Alignment.Center
+        ) {
+            if (selected) {
+                Icon(
+                    imageVector = Icons.Rounded.CheckCircle,
+                    contentDescription = null,
+                    tint = Color.White,
+                    modifier = Modifier.size(16.dp)
+                )
+            }
+        }
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = variant.displayName,
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = if (selected) "Active" else "Tap to apply",
+                style = MaterialTheme.typography.labelSmall,
+                color = if (selected) glass.ambientBlue else glass.subtleText,
+                maxLines = 1
+            )
+        }
     }
 }

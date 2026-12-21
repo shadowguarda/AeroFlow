@@ -51,10 +51,11 @@ class OverlayWindowManager(
     val cursorNormalized: StateFlow<Pair<Float, Float>> = _cursorNormalized.asStateFlow()
 
     val airMouseController = AirMouseController()
+    val hapticFeedbackHelper = HapticFeedbackHelper(context)
 
     private var currentConfig: OverlayConfig = OverlayConfig()
-    private var cursorStyle: CursorStyle = CursorStyle.RING
-    private var accentColor: Int = Color.parseColor("#00BCD4")
+    private var cursorStyle: CursorStyle = CursorStyle.NEON
+    private var accentColor: Int = Color.parseColor("#38BDF8")
     private var autoHideTimeoutMs: Long = DEFAULT_AUTO_HIDE_TIMEOUT_MS
 
     private var cursorView: AirMouseCursorView? = null
@@ -103,6 +104,10 @@ class OverlayWindowManager(
 
     fun setAirMouseConfig(config: AirMouseConfig) {
         airMouseController.updateConfig(config)
+    }
+
+    fun setHapticsEnabled(enabled: Boolean) {
+        hapticFeedbackHelper.setEnabled(enabled)
     }
 
     fun updateServiceState(

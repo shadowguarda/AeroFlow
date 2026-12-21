@@ -46,6 +46,7 @@ class HandLandmarkerRunner(
 ) {
     private val lock = Any()
     private val isClosed = AtomicBoolean(false)
+    private val gpuFallbackInProgress = AtomicBoolean(false)
 
     @Volatile
     private var handLandmarker: HandLandmarker? = null
@@ -55,6 +56,15 @@ class HandLandmarkerRunner(
 
     @Volatile
     private var activeDelegate: Delegate = Delegate.CPU
+
+    @Volatile
+    private var gpuFallbackTriggered: Boolean = false
+
+    @Volatile
+    private var gpuFrameCount: Int = 0
+
+    @Volatile
+    private var gpuInferenceEmaMs: Float = 0f
 
     @Volatile
     private var isMirrored: Boolean = true
@@ -76,6 +86,9 @@ class HandLandmarkerRunner(
     val currentDelegate: Delegate
         get() = activeDelegate
 
+    val isGpuDelegateActive: Boolean
+        get() = activeDelegate == Delegate.GPU && handLandmarker != null && !isClosed.get()
+
     val isReady: Boolean
         get() = handLandmarker != null && !isClosed.get()
 
@@ -85,6 +98,10 @@ class HandLandmarkerRunner(
     fun initialize(config: HandLandmarkerConfig, mirrored: Boolean = true) {
         synchronized(lock) {
             isClosed.set(false)
+            gpuFallbackInProgress.set(false)
+            gpuFallbackTriggered = false
+            gpuFrameCount = 0
+            gpuInferenceEmaMs = 0f
             isMirrored = mirrored
             activeConfig = config
             closeInternal()
@@ -114,7 +131,7 @@ class HandLandmarkerRunner(
         luminance: Float,
         mirrored: Boolean = isMirrored
     ): Boolean {
-        if (isClosed.get()) return false
+        if (isClosed.get() || gpuFallbackInProgress.get()) return false
 
         val landmarker = synchronized(lock) { handLandmarker } ?: return false
 
@@ -131,7 +148,11 @@ class HandLandmarkerRunner(
             true
         } catch (t: Throwable) {
             Log.e(TAG, "HandLandmarker detectAsync failed", t)
-            onError("Hand detection failed: ${t.message ?: t.javaClass.simpleName}", t)
+            if (activeDelegate == Delegate.GPU && !gpuFallbackTriggered) {
+                fallbackToCpu("GPU detectAsync error: ${t.message ?: t.javaClass.simpleName}")
+            } else {
+                onError("Hand detection failed: ${t.message ?: t.javaClass.simpleName}", t)
+            }
             false
         }
     }
@@ -142,6 +163,7 @@ class HandLandmarkerRunner(
     fun close() {
         synchronized(lock) {
             isClosed.set(true)
+            gpuFallbackInProgress.set(false)
             closeInternal()
         }
     }
@@ -158,13 +180,14 @@ class HandLandmarkerRunner(
     }
 
     private fun createWithFallback(config: HandLandmarkerConfig): HandLandmarker {
-        if (config.preferGpuDelegate) {
+        if (config.preferGpuDelegate && !gpuFallbackTriggered) {
             try {
                 val gpu = buildLandmarker(config, Delegate.GPU)
                 activeDelegate = Delegate.GPU
                 Log.i(TAG, "HandLandmarker initialized with GPU delegate")
                 return gpu
             } catch (t: Throwable) {
+                gpuFallbackTriggered = true
                 Log.w(TAG, "GPU delegate unavailable; falling back to CPU delegate", t)
             }
         }
@@ -172,6 +195,26 @@ class HandLandmarkerRunner(
         activeDelegate = Delegate.CPU
         Log.i(TAG, "HandLandmarker initialized with CPU delegate")
         return cpu
+    }
+
+    private fun fallbackToCpu(reason: String) {
+        if (isClosed.get() || !gpuFallbackInProgress.compareAndSet(false, true)) return
+        try {
+            synchronized(lock) {
+                if (isClosed.get() || activeDelegate != Delegate.GPU) return
+                Log.w(TAG, "Falling back from GPU to CPU delegate: $reason")
+                gpuFallbackTriggered = true
+                closeInternal()
+                val cpu = buildLandmarker(activeConfig.copy(preferGpuDelegate = false), Delegate.CPU)
+                activeDelegate = Delegate.CPU
+                handLandmarker = cpu
+            }
+        } catch (t: Throwable) {
+            Log.e(TAG, "Failed to recreate HandLandmarker on CPU delegate", t)
+            onError("CPU fallback failed: ${t.message ?: t.javaClass.simpleName}", t)
+        } finally {
+            gpuFallbackInProgress.set(false)
+        }
     }
 
     private fun buildLandmarker(
@@ -195,7 +238,11 @@ class HandLandmarkerRunner(
             }
             .setErrorListener { error ->
                 Log.e(TAG, "MediaPipe LIVE_STREAM error", error)
-                onError(error.message ?: "MediaPipe hand landmarker error", error)
+                if (delegate == Delegate.GPU && !gpuFallbackTriggered) {
+                    fallbackToCpu("GPU runtime error: ${error.message ?: error.javaClass.simpleName}")
+                } else {
+                    onError(error.message ?: "MediaPipe hand landmarker error", error)
+                }
             }
             .build()
 
@@ -232,6 +279,22 @@ class HandLandmarkerRunner(
                 averageLuminance = luminance
             )
         )
+
+        // Probe GPU performance over the initial frames; fall back to CPU if sustained EMA > 120 ms.
+        if (activeDelegate == Delegate.GPU && !gpuFallbackTriggered) {
+            val count = ++gpuFrameCount
+            val sample = inferenceMs.toFloat()
+            gpuInferenceEmaMs = if (count == 1) {
+                sample
+            } else {
+                GPU_EMA_ALPHA * sample + (1f - GPU_EMA_ALPHA) * gpuInferenceEmaMs
+            }
+            if (shouldFallbackFromGpu(count, gpuInferenceEmaMs)) {
+                fallbackToCpu(
+                    "Sustained GPU latency ${gpuInferenceEmaMs.toInt()}ms EMA exceeded ${GPU_FALLBACK_THRESHOLD_MS.toInt()}ms"
+                )
+            }
+        }
     }
 
     private fun ensureMonotonicTimestamp(candidateMs: Long): Long {
@@ -246,6 +309,19 @@ class HandLandmarkerRunner(
 
     companion object {
         private const val TAG = "HandLandmarkerRunner"
+        const val GPU_PROBE_FRAME_COUNT: Int = 10
+        const val GPU_FALLBACK_THRESHOLD_MS: Float = 120f
+        private const val GPU_EMA_ALPHA: Float = 0.25f
+
+        /**
+         * Pure decision helper for sustained slow GPU delegate fallback.
+         */
+        fun shouldFallbackFromGpu(
+            gpuFramesObserved: Int,
+            gpuEmaLatencyMs: Float,
+            probeFrames: Int = GPU_PROBE_FRAME_COUNT,
+            maxAllowedEmaMs: Float = GPU_FALLBACK_THRESHOLD_MS
+        ): Boolean = gpuFramesObserved >= probeFrames && gpuEmaLatencyMs > maxAllowedEmaMs
 
         /**
          * Converts a MediaPipe [HandLandmarkerResult] into `:core`'s [HandFrame] models.

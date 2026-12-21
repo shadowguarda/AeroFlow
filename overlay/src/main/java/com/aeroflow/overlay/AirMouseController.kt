@@ -11,12 +11,20 @@ enum class HandednessMode {
 data class AirMouseConfig(
     val sensitivity: Float = 1.4f,
     val deadZone: Float = 0.015f,
+    val stickyDeadZoneRadius: Float = 0.022f,
     val accelerationExponent: Float = 1.4f,
     val smoothingAlpha: Float = 0.35f,
     val handednessMode: HandednessMode = HandednessMode.RIGHT_HANDED,
+    val pinchFreezeWindowMs: Long = DEFAULT_PINCH_FREEZE_WINDOW_MS,
     val doublePinchWindowMs: Long = 450L,
     val dragHoldThresholdMs: Long = 280L
-)
+) {
+    companion object {
+        const val MIN_PINCH_FREEZE_WINDOW_MS = 120L
+        const val DEFAULT_PINCH_FREEZE_WINDOW_MS = 150L
+        const val MAX_PINCH_FREEZE_WINDOW_MS = 180L
+    }
+}
 
 sealed class AirMouseAction {
     data object None : AirMouseAction()
@@ -73,8 +81,12 @@ sealed class AirMouseAction {
  * Pure Kotlin Air Mouse coordinate transformer and pinch interaction state machine.
  *
  * Converts normalized hand coordinates `(0f..1f, 0f..1f)` into smooth, clamped screen coordinates
- * with a dead zone, nonlinear acceleration curve, optional left/right-handed mirroring,
- * pinch-to-click, double-pinch double-click, pinch-and-hold drag, and two-finger scroll delta.
+ * with:
+ * - **Sticky dead zone** (suppresses micro-jitter around an anchor until movement breaks free)
+ * - **Velocity-based nonlinear acceleration curve**
+ * - **Anti-jitter pinch cursor X/Y freeze window** (default 150 ms, clamped 120–180 ms)
+ * - **Left/right-handed mirroring**
+ * - **Pinch-to-click, double-pinch double-click, pinch-and-hold drag, and two-finger scroll delta**
  */
 class AirMouseController(
     screenWidthPx: Int = 1080,
@@ -106,6 +118,15 @@ class AirMouseController(
     private var hasPreviousInput: Boolean = false
     private var prevInputX: Float = 0.5f
     private var prevInputY: Float = 0.5f
+    private var prevInputTimestampMs: Long = 0L
+
+    // Sticky dead-zone anchor state
+    private var isStickyLocked: Boolean = true
+    private var stickyAnchorX: Float = 0.5f
+    private var stickyAnchorY: Float = 0.5f
+
+    // Anti-jitter pinch cursor freeze state
+    private var pinchFrozenUntilMs: Long = Long.MIN_VALUE
 
     private var pinchDownTimestampMs: Long = 0L
     private var lastClickTimestampMs: Long = -10_000L
@@ -126,9 +147,42 @@ class AirMouseController(
     fun getConfig(): AirMouseConfig = config
 
     /**
-     * Converts raw normalized hand coordinates into an accelerated, smoothed, clamped cursor position.
+     * Returns true while the anti-jitter pinch freeze window is active at [timestampMs].
      */
-    fun processNormalizedInput(rawX: Float, rawY: Float): AirMouseAction.Move {
+    fun isCursorFrozen(timestampMs: Long): Boolean {
+        return pinchFrozenUntilMs != Long.MIN_VALUE && timestampMs < pinchFrozenUntilMs
+    }
+
+    /**
+     * Triggers the configurable 120–180 ms cursor freeze window (default 150 ms)
+     * so pinch clicks/taps never drift off-target.
+     */
+    fun freezeForPinch(timestampMs: Long) {
+        val windowMs = if (config.pinchFreezeWindowMs <= 0L) {
+            0L
+        } else {
+            config.pinchFreezeWindowMs.coerceIn(
+                AirMouseConfig.MIN_PINCH_FREEZE_WINDOW_MS,
+                AirMouseConfig.MAX_PINCH_FREEZE_WINDOW_MS
+            )
+        }
+        if (windowMs > 0L) {
+            pinchFrozenUntilMs = timestampMs + windowMs
+        }
+    }
+
+    /**
+     * Converts raw normalized hand coordinates into an accelerated, smoothed, clamped cursor position.
+     *
+     * Respects the anti-jitter pinch freeze window when [timestampMs] is provided and inside
+     * the active freeze window, updating the internal baseline so movement resumes cleanly without
+     * snapping once the window expires.
+     */
+    fun processNormalizedInput(
+        rawX: Float,
+        rawY: Float,
+        timestampMs: Long = 0L
+    ): AirMouseAction.Move {
         val mirroredX = applyHandednessMirror(rawX.coerceIn(0f, 1f), config.handednessMode)
         val clampedY = rawY.coerceIn(0f, 1f)
 
@@ -136,29 +190,59 @@ class AirMouseController(
             hasPreviousInput = true
             prevInputX = mirroredX
             prevInputY = clampedY
+            prevInputTimestampMs = timestampMs
+            stickyAnchorX = mirroredX
+            stickyAnchorY = clampedY
+            isStickyLocked = true
             return currentMove()
         }
 
         val dx = mirroredX - prevInputX
         val dy = clampedY - prevInputY
+        val dtMs = if (timestampMs > prevInputTimestampMs) timestampMs - prevInputTimestampMs else 0L
         prevInputX = mirroredX
         prevInputY = clampedY
+        prevInputTimestampMs = timestampMs
 
-        val magnitude = hypot(dx, dy)
-        if (magnitude < config.deadZone.coerceAtLeast(0f)) {
+        // Keep cursor X/Y locked during anti-jitter pinch freeze window
+        if (timestampMs > 0L && isCursorFrozen(timestampMs)) {
+            stickyAnchorX = mirroredX
+            stickyAnchorY = clampedY
             return currentMove()
         }
 
-        // Remove dead-zone offset smoothly so small movements past threshold do not jump.
-        val effectiveMag = (magnitude - config.deadZone).coerceAtLeast(0f)
-        val scale = if (magnitude > 0f) effectiveMag / magnitude else 0f
+        val stickyRadius = config.stickyDeadZoneRadius.coerceAtLeast(config.deadZone.coerceAtLeast(0f))
+        val distFromAnchor = hypot(mirroredX - stickyAnchorX, clampedY - stickyAnchorY)
+        val frameMagnitude = hypot(dx, dy)
+
+        if (isStickyLocked) {
+            if (distFromAnchor < stickyRadius) {
+                return currentMove()
+            }
+            // Movement broke the sticky dead-zone radius: unlock smoothly.
+            isStickyLocked = false
+        } else if (frameMagnitude < config.deadZone.coerceAtLeast(0f)) {
+            // Re-anchor when the hand comes to rest inside the fine dead zone.
+            stickyAnchorX = mirroredX
+            stickyAnchorY = clampedY
+            isStickyLocked = true
+            return currentMove()
+        }
+
+        // Remove dead-zone offset smoothly so crossing the threshold does not jump.
+        val effectiveMag = (frameMagnitude - config.deadZone).coerceAtLeast(0f)
+        if (effectiveMag <= 0f || frameMagnitude <= 0f) {
+            return currentMove()
+        }
+        val scale = effectiveMag / frameMagnitude
         val adjDx = dx * scale
         val adjDy = dy * scale
 
         val acceleratedFactor = computeAccelerationFactor(
             effectiveMagnitude = effectiveMag,
             sensitivity = config.sensitivity,
-            exponent = config.accelerationExponent
+            exponent = config.accelerationExponent,
+            dtMs = dtMs
         )
 
         val targetX = (currentNormalizedX + adjDx * acceleratedFactor).coerceIn(0f, 1f)
@@ -189,6 +273,7 @@ class AirMouseController(
 
     /**
      * Updates pinch gesture state and emits Click, DoubleClick, DragStart, DragMove, or DragEnd.
+     * Automatically engages the anti-jitter cursor X/Y freeze window on pinch-down.
      */
     fun processPinchState(pinchingNow: Boolean, timestampMs: Long): AirMouseAction {
         val sx = currentScreenX
@@ -197,10 +282,11 @@ class AirMouseController(
         val ny = currentNormalizedY
 
         if (pinchingNow && !isPinching) {
-            // Pinch down
+            // Pinch down -> freeze cursor briefly so tap/click lands accurately on target.
             isPinching = true
             isDragging = false
             pinchDownTimestampMs = timestampMs
+            freezeForPinch(timestampMs)
             return AirMouseAction.None
         }
 
@@ -278,6 +364,11 @@ class AirMouseController(
         isPinching = false
         isDragging = false
         hasPreviousInput = false
+        prevInputTimestampMs = 0L
+        isStickyLocked = true
+        stickyAnchorX = 0.5f
+        stickyAnchorY = 0.5f
+        pinchFrozenUntilMs = Long.MIN_VALUE
         hasPreviousScrollMid = false
         lastClickTimestampMs = -10_000L
     }
@@ -298,19 +389,27 @@ class AirMouseController(
         }
 
         /**
-         * Nonlinear acceleration curve:
+         * Velocity-based nonlinear acceleration curve:
          * Small slow movements stay near base sensitivity for precision,
          * fast movements scale up smoothly to traverse the screen effortlessly.
+         * When [dtMs] > 0, normalizes speed to a ~60 FPS frame equivalent (~16.67 ms).
          */
         fun computeAccelerationFactor(
             effectiveMagnitude: Float,
             sensitivity: Float,
-            exponent: Float
+            exponent: Float,
+            dtMs: Long = 0L
         ): Float {
             val safeSens = sensitivity.coerceIn(0.25f, 5.0f)
             val safeExp = exponent.coerceIn(1.0f, 2.5f)
-            // Normalize magnitude against a reference fast-swipe delta (~0.10 of frame width).
-            val normalizedSpeed = (effectiveMagnitude / 0.10f).coerceIn(0.15f, 3.0f)
+            val perFrameMagnitude = if (dtMs > 0L) {
+                val frameRatio = (dtMs.toFloat() / 16.67f).coerceIn(0.5f, 6.0f)
+                effectiveMagnitude / frameRatio
+            } else {
+                effectiveMagnitude
+            }
+            // Normalize velocity against a reference fast-swipe delta (~0.10 of frame width).
+            val normalizedSpeed = (perFrameMagnitude / 0.10f).coerceIn(0.15f, 3.0f)
             return (safeSens * normalizedSpeed.pow(safeExp - 1f)).coerceIn(0.25f, 8.0f)
         }
     }

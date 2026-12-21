@@ -123,3 +123,24 @@ Verified sources:
 - Assuming `Delegate.GPU` works on every device/emulator without a CPU fallback.
 - Requiring `minSdk 33` unnecessarily or ignoring Android 12–15 background camera and accessibility sideloading rules.
 - Hiding Android OS limitations (e.g., `FLAG_SECURE`, DRM, restricted settings).
+
+---
+
+## 4. Phase 2 Upgrades & References
+
+Re-verified on **December 21, 2026**: `com.google.mediapipe:tasks-vision:1.5.0` remains the latest stable release on Google Maven (`dl.google.com/dl/android/maven2`, `lastUpdated: 20261218165529`).
+
+- **Adaptive One-Euro Filter (Casiez, Roussel, Vogel, CHI 2012):**
+  - Low-jitter, low-latency speed-adaptive smoothing for 3D hand landmarks. Low cutoff frequency stabilizes stationary poses and cursor holds, while the velocity-proportional `beta` term raises cutoff automatically during fast flicks and air-mouse sweeps to prevent lag.
+- **MediaPipe `HandLandmarker` (`com.google.mediapipe:tasks-vision:1.5.0`, Apache-2.0) — GPU Probe & CPU Fallback:**
+  - Probes `Delegate.GPU` initialization during startup and falls back automatically to `Delegate.CPU` on failure or unstable drivers. This protects mid/low-end SoCs such as the **MediaTek Helio G85 (Mali-G52 MC2)** and Android emulators from startup crashes or thermal/driver regressions.
+- **Anti-Jitter Pinch Cursor Freeze Window & Hysteresis Gating:**
+  - **120–180 ms pinch X/Y freeze window:** Locks cursor coordinates briefly when thumb-index pinch onset is detected, preventing the involuntary downward/lateral twitch of the index fingertip from pulling the cursor off a small button before tap dispatch.
+  - **Hysteresis enter/exit gating (`IDLE → ARMED → TRIGGERED → COOLDOWN`):** Uses separate tighter enter and looser exit thresholds (e.g., pinch distance ratio) combined with a **motion-energy gate** to suppress boundary chatter and accidental phantom triggers.
+- **Custom Gesture Matching Upgrades:**
+  - **Variance-weighted template distance + margin ratio:** Static pose matching weights dimensions by inverse sample variance across user recordings and requires a separation margin over the runner-up pose to reject ambiguous hands.
+  - **Sakoe-Chiba banded DTW (Sakoe & Chiba, 1978):** Dynamic gesture matching applies path-length normalization and fuses positional landmarks with velocity features inside a constrained warping band to reduce GC pressure, block degenerate alignments, and improve discrimination between slow/fast motions.
+- **Dynamic Launcher Icon Switching & Adaptive Monochrome Icons:**
+  - Uses Android **`<activity-alias>`** entries switched via `PackageManager.setComponentEnabledSetting(..., PackageManager.DONT_KILL_APP)` so users can pick between `DEFAULT`, `AMOLED_DARK`, `NEON_GLASS`, and `MINIMAL_MONO` without restarting the app process.
+  - Follows the Android **108dp adaptive icon canvas / 66dp inner safe zone** and **Android 13+ monochrome themed icon** specification (`ic_launcher_monochrome.png`).
+  - **Asset generation tool:** Python **`Pillow 13.0.0`** (verified installed in the build environment).

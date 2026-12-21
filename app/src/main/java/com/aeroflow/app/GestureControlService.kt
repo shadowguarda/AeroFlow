@@ -278,7 +278,15 @@ class GestureControlService : LifecycleService() {
 
                 if (action.actionType != ActionType.NONE) {
                     val dispatchResult = container.actionDispatcher.dispatch(action)
-                    dispatchResult.onError { msg, _ ->
+                    dispatchResult.onSuccess {
+                        if (currentSettings.hapticsEnabled) {
+                            if (action.actionType == ActionType.PINCH_CLICK) {
+                                container.overlayManager.hapticFeedbackHelper.tickPinchClick()
+                            } else {
+                                container.overlayManager.hapticFeedbackHelper.tickGestureTrigger()
+                            }
+                        }
+                    }.onError { msg, _ ->
                         container.emitStatusMessage(msg)
                     }
                 }

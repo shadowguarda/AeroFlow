@@ -173,4 +173,53 @@ class AeroFlowDataTest {
         val exported = AeroFlowBackupManager.exportToJson(profiles = profiles)
         assertTrue(AeroFlowBackupManager.parseAndValidate(exported).isSuccess)
     }
+
+    @Test
+    fun `backup round-trip preserves appIconVariant and hapticsEnabled`() {
+        val settings = AppSettings(
+            appIconVariant = com.aeroflow.core.model.AppIconVariant.NEON_GLASS,
+            hapticsEnabled = false,
+            hapticFeedbackEnabled = false
+        )
+        val json = AeroFlowBackupManager.exportToJson(settings = settings)
+        val parsed = AeroFlowBackupManager.parseAndValidate(json)
+        assertTrue("Expected Success, got $parsed", parsed.isSuccess)
+        val restored = parsed.getOrNull()!!.appSettings!!
+        assertEquals(com.aeroflow.core.model.AppIconVariant.NEON_GLASS, restored.appIconVariant)
+        assertFalse(restored.hapticsEnabled)
+
+        // All 4 icon variants should round-trip cleanly
+        com.aeroflow.core.model.AppIconVariant.entries.forEach { variant ->
+            val vJson = AeroFlowBackupManager.exportToJson(
+                settings = AppSettings(appIconVariant = variant, hapticsEnabled = true)
+            )
+            val vParsed = AeroFlowBackupManager.parseAndValidate(vJson)
+            assertTrue(vParsed.isSuccess)
+            assertEquals(variant, vParsed.getOrNull()!!.appSettings!!.appIconVariant)
+            assertTrue(vParsed.getOrNull()!!.appSettings!!.hapticsEnabled)
+        }
+    }
+
+    @Test
+    fun `legacy backup JSON without Phase 2 fields defaults cleanly`() {
+        val legacyJson = """
+            {
+              "schemaVersion": 1,
+              "exportedAtMs": 1700000000000,
+              "appSettings": {
+                "masterEnabled": true,
+                "performancePreset": "BALANCED",
+                "themeMode": "DARK",
+                "accentColor": "CYAN"
+              },
+              "customGestures": [],
+              "profiles": []
+            }
+        """.trimIndent()
+        val parsed = AeroFlowBackupManager.parseAndValidate(legacyJson)
+        assertTrue("Expected Success for legacy JSON, got $parsed", parsed.isSuccess)
+        val restored = parsed.getOrNull()!!.appSettings!!
+        assertEquals(com.aeroflow.core.model.AppIconVariant.DEFAULT, restored.appIconVariant)
+        assertTrue(restored.hapticsEnabled)
+    }
 }

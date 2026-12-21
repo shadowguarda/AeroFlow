@@ -273,6 +273,17 @@ sealed class GestureIdentifier {
 }
 
 /**
+ * Recognition hysteresis lifecycle state used to prevent flicker and double-triggers.
+ */
+@Serializable
+enum class HysteresisState {
+    IDLE,
+    ARMED,
+    TRIGGERED,
+    COOLDOWN
+}
+
+/**
  * Output event emitted by the gesture engine when a gesture passes confidence and cooldown gates.
  */
 @Serializable
@@ -282,7 +293,11 @@ data class GestureEvent(
     val stability: Float,
     val handedness: Handedness,
     val timestampMs: Long,
-    val metadata: Map<String, String> = emptyMap()
+    val metadata: Map<String, String> = emptyMap(),
+    val hysteresisState: HysteresisState = HysteresisState.TRIGGERED,
+    val pinchDistanceRatio: Float = 1f,
+    val activeSequenceStep: Int = 0,
+    val activeSequenceTotal: Int = 0
 )
 
 /**
