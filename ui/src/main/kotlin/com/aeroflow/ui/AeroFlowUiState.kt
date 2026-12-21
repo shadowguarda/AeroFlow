@@ -1,0 +1,124 @@
+package com.aeroflow.ui
+
+import com.aeroflow.core.model.ActionConfig
+import com.aeroflow.core.model.AppProfile
+import com.aeroflow.core.model.AppSettings
+import com.aeroflow.core.model.BuiltInGesture
+import com.aeroflow.core.model.CustomGestureDefinition
+import com.aeroflow.core.model.DiagnosticMetrics
+import com.aeroflow.core.model.GestureEvent
+import com.aeroflow.core.model.GestureMapping
+import com.aeroflow.core.model.GestureMode
+import com.aeroflow.core.model.HandFrame
+import com.aeroflow.core.model.PerformancePreset
+
+enum class AeroFlowTab(val label: String) {
+    HOME("Home"),
+    GESTURES("Gestures"),
+    STUDIO("Studio"),
+    PROFILES("Profiles"),
+    SETTINGS("Settings")
+}
+
+data class PermissionStatus(
+    val cameraGranted: Boolean = false,
+    val accessibilityEnabled: Boolean = false,
+    val overlayGranted: Boolean = false,
+    val notificationsGranted: Boolean = false
+) {
+    val allGranted: Boolean
+        get() = cameraGranted && accessibilityEnabled && overlayGranted && notificationsGranted
+}
+
+data class GestureHistoryItem(
+    val id: Long,
+    val timestampMs: Long,
+    val gestureName: String,
+    val confidence: Float,
+    val actionName: String,
+    val appPackage: String
+)
+
+data class InstalledAppInfo(
+    val packageName: String,
+    val label: String
+)
+
+data class RecordingStatus(
+    val isRecording: Boolean = false,
+    val targetGestureId: String? = null,
+    val mode: GestureMode = GestureMode.STATIC_POSE,
+    val currentStep: Int = 1,
+    val totalSteps: Int = 1,
+    val progress: Float = 0f,
+    val statusMessage: String = ""
+)
+
+data class AeroFlowUiState(
+    val settings: AppSettings = AppSettings(),
+    val permissions: PermissionStatus = PermissionStatus(),
+    val isCameraActive: Boolean = false,
+    val currentLuminance: Float = 0f,
+    val handFrames: List<HandFrame> = emptyList(),
+    val latestGesture: GestureEvent? = null,
+    val diagnostics: DiagnosticMetrics = DiagnosticMetrics(),
+    val profiles: List<AppProfile> = emptyList(),
+    val activeProfile: AppProfile? = null,
+    val customGestures: List<CustomGestureDefinition> = emptyList(),
+    val recentHistory: List<GestureHistoryItem> = emptyList(),
+    val installedApps: List<InstalledAppInfo> = emptyList(),
+    val recordingStatus: RecordingStatus = RecordingStatus(),
+    val sessionGestureCount: Int = 0,
+    val showCalibrationWizard: Boolean = false,
+    val statusBannerMessage: String? = null
+)
+
+/**
+ * Clean callback interface allowing :app to connect real CameraX, GestureEngine,
+ * AccessibilityService, OverlayController, Room, and DataStore with zero circular dependencies.
+ */
+interface AeroFlowUiActions {
+    // Master & quick controls
+    fun onToggleMaster(enabled: Boolean)
+    fun onUpdateSettings(transform: (AppSettings) -> AppSettings)
+    fun onSelectPreset(preset: PerformancePreset)
+
+    // Permissions
+    fun onRequestCameraPermission()
+    fun onOpenAccessibilitySettings()
+    fun onRequestOverlayPermission()
+    fun onRequestNotificationPermission()
+
+    // Built-in gesture remapping (updates active profile mapping)
+    fun onUpsertProfileMapping(profileId: String, mapping: GestureMapping)
+    fun onRemoveProfileMapping(profileId: String, mappingId: String)
+    fun onToggleBuiltInGesture(gesture: BuiltInGesture, enabled: Boolean)
+
+    // Custom Gesture Studio
+    fun onCreateCustomGesture(name: String, mode: GestureMode, description: String, action: ActionConfig)
+    fun onUpdateCustomGesture(definition: CustomGestureDefinition)
+    fun onDuplicateCustomGesture(definition: CustomGestureDefinition)
+    fun onDeleteCustomGesture(id: String)
+    fun onStartRecordingSample(gestureId: String, mode: GestureMode, steps: Int, stepTimeoutMs: Long)
+    fun onStopRecordingSample()
+    fun onUpdateCustomGestureAction(gestureId: String, action: ActionConfig)
+
+    // Profiles
+    fun onCreateProfile(name: String, packages: List<String>)
+    fun onUpdateProfile(profile: AppProfile)
+    fun onDuplicateProfile(profile: AppProfile)
+    fun onDeleteProfile(profileId: String)
+    fun onSelectActiveProfile(profileId: String)
+    fun onResetStarterProfiles()
+
+    // Backup & data
+    fun onExportBackupJson(): String
+    fun onImportBackupJson(json: String)
+    fun onDeleteAllCustomGestureData()
+    fun onClearHistory()
+
+    // Calibration wizard
+    fun onOpenCalibrationWizard()
+    fun onCloseCalibrationWizard(completed: Boolean)
+    fun onDismissBanner()
+}

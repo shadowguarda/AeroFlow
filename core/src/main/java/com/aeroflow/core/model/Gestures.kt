@@ -1,0 +1,316 @@
+package com.aeroflow.core.model
+
+import kotlinx.serialization.Serializable
+
+@Serializable
+enum class GestureCategory {
+    STATIC_POSE,
+    DYNAMIC_MOTION,
+    ADVANCED
+}
+
+@Serializable
+enum class GestureMode {
+    STATIC_POSE,
+    DYNAMIC_MOTION,
+    MULTI_STEP_SEQUENCE
+}
+
+/**
+ * Built-in air gestures recognized by AeroFlow's offline gesture engine.
+ */
+@Serializable
+enum class BuiltInGesture(
+    val displayName: String,
+    val category: GestureCategory,
+    val mode: GestureMode,
+    val experimental: Boolean = false,
+    val defaultEnabled: Boolean = true,
+    val description: String = ""
+) {
+    // Static poses
+    OPEN_PALM(
+        displayName = "Open Palm",
+        category = GestureCategory.STATIC_POSE,
+        mode = GestureMode.STATIC_POSE,
+        defaultEnabled = true,
+        description = "All five fingers extended"
+    ),
+    CLOSED_FIST(
+        displayName = "Closed Fist",
+        category = GestureCategory.STATIC_POSE,
+        mode = GestureMode.STATIC_POSE,
+        defaultEnabled = true,
+        description = "All fingers curled into the palm"
+    ),
+    ONE_FINGER_UP(
+        displayName = "One Finger Up",
+        category = GestureCategory.STATIC_POSE,
+        mode = GestureMode.STATIC_POSE,
+        defaultEnabled = true,
+        description = "Index finger extended upward"
+    ),
+    TWO_FINGERS_UP(
+        displayName = "Two Fingers Up (Peace)",
+        category = GestureCategory.STATIC_POSE,
+        mode = GestureMode.STATIC_POSE,
+        defaultEnabled = true,
+        description = "Index and middle fingers extended in a V"
+    ),
+    THREE_FINGERS_UP(
+        displayName = "Three Fingers Up",
+        category = GestureCategory.STATIC_POSE,
+        mode = GestureMode.STATIC_POSE,
+        defaultEnabled = false,
+        description = "Index, middle, and ring fingers extended"
+    ),
+    FOUR_FINGERS_UP(
+        displayName = "Four Fingers Up",
+        category = GestureCategory.STATIC_POSE,
+        mode = GestureMode.STATIC_POSE,
+        defaultEnabled = false,
+        description = "Four fingers extended with thumb tucked"
+    ),
+    THUMB_UP(
+        displayName = "Thumb Up",
+        category = GestureCategory.STATIC_POSE,
+        mode = GestureMode.STATIC_POSE,
+        defaultEnabled = true,
+        description = "Thumb extended upward, other fingers curled"
+    ),
+    THUMB_DOWN(
+        displayName = "Thumb Down",
+        category = GestureCategory.STATIC_POSE,
+        mode = GestureMode.STATIC_POSE,
+        defaultEnabled = true,
+        description = "Thumb extended downward, other fingers curled"
+    ),
+    OK_SIGN(
+        displayName = "OK Sign",
+        category = GestureCategory.STATIC_POSE,
+        mode = GestureMode.STATIC_POSE,
+        defaultEnabled = true,
+        description = "Thumb and index tips touching, remaining fingers extended"
+    ),
+    PINCH(
+        displayName = "Pinch",
+        category = GestureCategory.STATIC_POSE,
+        mode = GestureMode.STATIC_POSE,
+        defaultEnabled = true,
+        description = "Thumb and index finger pinched together"
+    ),
+    ROCK_SIGN(
+        displayName = "Rock Sign",
+        category = GestureCategory.STATIC_POSE,
+        mode = GestureMode.STATIC_POSE,
+        defaultEnabled = false,
+        description = "Index and pinky extended, middle and ring curled"
+    ),
+    CALL_ME(
+        displayName = "Call Me (Shaka)",
+        category = GestureCategory.STATIC_POSE,
+        mode = GestureMode.STATIC_POSE,
+        defaultEnabled = false,
+        description = "Thumb and pinky extended"
+    ),
+
+    // Dynamic motions
+    SWIPE_UP(
+        displayName = "Swipe Up",
+        category = GestureCategory.DYNAMIC_MOTION,
+        mode = GestureMode.DYNAMIC_MOTION,
+        defaultEnabled = true,
+        description = "Quick upward hand movement"
+    ),
+    SWIPE_DOWN(
+        displayName = "Swipe Down",
+        category = GestureCategory.DYNAMIC_MOTION,
+        mode = GestureMode.DYNAMIC_MOTION,
+        defaultEnabled = true,
+        description = "Quick downward hand movement"
+    ),
+    SWIPE_LEFT(
+        displayName = "Swipe Left",
+        category = GestureCategory.DYNAMIC_MOTION,
+        mode = GestureMode.DYNAMIC_MOTION,
+        defaultEnabled = true,
+        description = "Quick leftward hand movement"
+    ),
+    SWIPE_RIGHT(
+        displayName = "Swipe Right",
+        category = GestureCategory.DYNAMIC_MOTION,
+        mode = GestureMode.DYNAMIC_MOTION,
+        defaultEnabled = true,
+        description = "Quick rightward hand movement"
+    ),
+    AIR_FLICK_UP(
+        displayName = "Air Flick Up",
+        category = GestureCategory.DYNAMIC_MOTION,
+        mode = GestureMode.DYNAMIC_MOTION,
+        defaultEnabled = true,
+        description = "Short upward flick for Reels/Shorts scrolling"
+    ),
+    AIR_FLICK_DOWN(
+        displayName = "Air Flick Down",
+        category = GestureCategory.DYNAMIC_MOTION,
+        mode = GestureMode.DYNAMIC_MOTION,
+        defaultEnabled = true,
+        description = "Short downward flick for Reels/Shorts scrolling"
+    ),
+    WAVE(
+        displayName = "Wave",
+        category = GestureCategory.DYNAMIC_MOTION,
+        mode = GestureMode.DYNAMIC_MOTION,
+        defaultEnabled = false,
+        description = "Side-to-side open hand wave"
+    ),
+    CIRCLE_CLOCKWISE(
+        displayName = "Circle Clockwise",
+        category = GestureCategory.DYNAMIC_MOTION,
+        mode = GestureMode.DYNAMIC_MOTION,
+        defaultEnabled = false,
+        description = "Index fingertip drawn in a clockwise circle"
+    ),
+    CIRCLE_COUNTER_CLOCKWISE(
+        displayName = "Circle Counter-Clockwise",
+        category = GestureCategory.DYNAMIC_MOTION,
+        mode = GestureMode.DYNAMIC_MOTION,
+        defaultEnabled = false,
+        description = "Index fingertip drawn in a counter-clockwise circle"
+    ),
+    PUSH_FORWARD(
+        displayName = "Push Forward",
+        category = GestureCategory.DYNAMIC_MOTION,
+        mode = GestureMode.DYNAMIC_MOTION,
+        defaultEnabled = false,
+        description = "Hand moved rapidly toward the camera"
+    ),
+    PULL_BACK(
+        displayName = "Pull Back",
+        category = GestureCategory.DYNAMIC_MOTION,
+        mode = GestureMode.DYNAMIC_MOTION,
+        defaultEnabled = false,
+        description = "Hand moved rapidly away from the camera"
+    ),
+    HOLD_STILL(
+        displayName = "Hold Still",
+        category = GestureCategory.DYNAMIC_MOTION,
+        mode = GestureMode.STATIC_POSE,
+        defaultEnabled = true,
+        description = "Hand held stationary over a dwell threshold"
+    ),
+
+    // Advanced / Experimental gestures
+    DOUBLE_PINCH(
+        displayName = "Double Pinch",
+        category = GestureCategory.ADVANCED,
+        mode = GestureMode.MULTI_STEP_SEQUENCE,
+        experimental = true,
+        defaultEnabled = false,
+        description = "Two quick thumb-index pinches in succession"
+    ),
+    PINCH_HOLD(
+        displayName = "Pinch & Hold",
+        category = GestureCategory.ADVANCED,
+        mode = GestureMode.STATIC_POSE,
+        experimental = true,
+        defaultEnabled = true,
+        description = "Sustained pinch for drag or long-press"
+    ),
+    PINCH_RELEASE(
+        displayName = "Pinch Release",
+        category = GestureCategory.ADVANCED,
+        mode = GestureMode.MULTI_STEP_SEQUENCE,
+        experimental = true,
+        defaultEnabled = true,
+        description = "Release from an active pinch hold"
+    ),
+    AIR_SNAP(
+        displayName = "Air Snap",
+        category = GestureCategory.ADVANCED,
+        mode = GestureMode.DYNAMIC_MOTION,
+        experimental = true,
+        defaultEnabled = false,
+        description = "Experimental visual finger-snap detection (lighting dependent)"
+    ),
+    TWO_HAND_ZOOM_IN(
+        displayName = "Two-Hand Zoom In",
+        category = GestureCategory.ADVANCED,
+        mode = GestureMode.DYNAMIC_MOTION,
+        experimental = true,
+        defaultEnabled = false,
+        description = "Requires Performance preset (2 hands moving apart)"
+    ),
+    TWO_HAND_ZOOM_OUT(
+        displayName = "Two-Hand Zoom Out",
+        category = GestureCategory.ADVANCED,
+        mode = GestureMode.DYNAMIC_MOTION,
+        experimental = true,
+        defaultEnabled = false,
+        description = "Requires Performance preset (2 hands moving together)"
+    )
+}
+
+/**
+ * Uniquely identifies either a built-in gesture or a user-recorded custom gesture.
+ */
+@Serializable
+sealed class GestureIdentifier {
+    abstract val storageKey: String
+    abstract val displayName: String
+
+    @Serializable
+    data class BuiltIn(val gesture: BuiltInGesture) : GestureIdentifier() {
+        override val storageKey: String get() = "builtin:${gesture.name}"
+        override val displayName: String get() = gesture.displayName
+    }
+
+    @Serializable
+    data class Custom(val id: String, val name: String) : GestureIdentifier() {
+        override val storageKey: String get() = "custom:$id"
+        override val displayName: String get() = name
+    }
+}
+
+/**
+ * Output event emitted by the gesture engine when a gesture passes confidence and cooldown gates.
+ */
+@Serializable
+data class GestureEvent(
+    val identifier: GestureIdentifier,
+    val confidence: Float,
+    val stability: Float,
+    val handedness: Handedness,
+    val timestampMs: Long,
+    val metadata: Map<String, String> = emptyMap()
+)
+
+/**
+ * A single recorded training sample for a custom gesture.
+ * [normalizedFeatures] holds wrist-relative, scale-normalized landmarks or motion deltas.
+ */
+@Serializable
+data class GestureSample(
+    val id: String,
+    val mode: GestureMode,
+    val normalizedFeatures: List<Point3D>,
+    val motionSequence: List<List<Point3D>> = emptyList(),
+    val durationMs: Long = 0L,
+    val recordedAtMs: Long
+)
+
+/**
+ * User-defined custom gesture trained via few-shot examples in the Custom Gesture Lab.
+ */
+@Serializable
+data class CustomGestureDefinition(
+    val id: String,
+    val name: String,
+    val mode: GestureMode,
+    val description: String = "",
+    val samples: List<GestureSample> = emptyList(),
+    val threshold: Float = 0.78f,
+    val enabled: Boolean = true,
+    val createdAtMs: Long,
+    val updatedAtMs: Long
+)

@@ -1,0 +1,113 @@
+package com.aeroflow.core.model
+
+import kotlinx.serialization.Serializable
+
+@Serializable
+enum class ThemeMode {
+    SYSTEM,
+    LIGHT,
+    DARK
+}
+
+@Serializable
+enum class AccentColor(val hex: Long, val displayName: String) {
+    CYAN(0xFF00BCD4, "Aero Cyan"),
+    INDIGO(0xFF5C6BC0, "Electric Indigo"),
+    EMERALD(0xFF10B981, "Signal Emerald"),
+    AMBER(0xFFF59E0B, "Warm Amber"),
+    CORAL(0xFFF43F5E, "Coral Pulse")
+}
+
+@Serializable
+data class OverlayConfig(
+    val enabled: Boolean = true,
+    val showSkeleton: Boolean = false,
+    val showCursor: Boolean = true,
+    val showGestureLabel: Boolean = true,
+    val showFpsBadge: Boolean = false,
+    val opacity: Float = 0.85f,
+    val cursorSizeDp: Float = 22f,
+    val bubbleSizeDp: Float = 48f
+)
+
+@Serializable
+data class SmartScrollConfig(
+    val enabled: Boolean = true,
+    val speedMultiplier: Float = 1.0f,
+    val smoothingAlpha: Float = 0.25f,
+    val deadZone: Float = 0.04f,
+    val invertDirection: Boolean = false,
+    val autoReelsSwipeMode: Boolean = true
+)
+
+@Serializable
+data class AirMouseState(
+    val active: Boolean = false,
+    val cursorX: Float = 0.5f,
+    val cursorY: Float = 0.5f,
+    val isPinching: Boolean = false,
+    val isDragging: Boolean = false,
+    val dwellProgress: Float = 0f,
+    val lastUpdatedMs: Long = 0L
+)
+
+/**
+ * Per-app gesture profile allowing tailored mappings (e.g., Instagram Reels, YouTube Shorts, browser).
+ */
+@Serializable
+data class AppProfile(
+    val id: String,
+    val name: String,
+    val targetPackages: List<String> = emptyList(),
+    val isDefault: Boolean = false,
+    val enabled: Boolean = true,
+    val smartScrollEnabled: Boolean = true,
+    val airMouseEnabled: Boolean = false,
+    val mappings: List<GestureMapping> = emptyList(),
+    val updatedAtMs: Long = 0L
+)
+
+/**
+ * Global user settings persisted locally via DataStore.
+ */
+@Serializable
+data class AppSettings(
+    val masterEnabled: Boolean = false,
+    val performancePreset: PerformancePreset = PerformancePreset.BALANCED,
+    val useFrontCamera: Boolean = true,
+    val mirrorCamera: Boolean = true,
+    val globalSensitivity: Float = 1.0f,
+    val globalCooldownMs: Long = 450L,
+    val minConfidenceThreshold: Float = 0.72f,
+    val enableExperimentalGestures: Boolean = false,
+    val autoSwitchProfiles: Boolean = true,
+    val hapticFeedbackEnabled: Boolean = true,
+    val airMouseEnabled: Boolean = false,
+    val airMouseDwellClickMs: Long = 900L,
+    val themeMode: ThemeMode = ThemeMode.DARK,
+    val accentColor: AccentColor = AccentColor.CYAN,
+    val overlayConfig: OverlayConfig = OverlayConfig(),
+    val smartScrollConfig: SmartScrollConfig = SmartScrollConfig(),
+    val onboardingCompleted: Boolean = false,
+    val activeProfileId: String = "default"
+)
+
+/**
+ * Live runtime diagnostics surfaced in the Diagnostics screen and optional FPS overlay.
+ */
+@Serializable
+data class DiagnosticMetrics(
+    val cameraFps: Float = 0f,
+    val inferenceTimeMs: Long = 0L,
+    val frameWidth: Int = 0,
+    val frameHeight: Int = 0,
+    val handsDetected: Int = 0,
+    val lastGesture: String = "None",
+    val lastGestureConfidence: Float = 0f,
+    val lastAction: String = "None",
+    val droppedFrames: Long = 0L,
+    val activeProfileName: String = "Default",
+    val activePackage: String = "",
+    val thermalStatus: String = "NORMAL",
+    val timestampMs: Long = 0L
+)

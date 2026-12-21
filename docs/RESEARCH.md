@@ -1,0 +1,125 @@
+# AeroFlow Research & Reference Analysis
+
+This document records the technical research conducted before finalizing AeroFlow's architecture. All repository metadata, dependency versions, and model URLs were verified directly against GitHub, Google Maven, and Google Cloud Storage on **December 21, 2026**.
+
+## 1. Reference Repository Survey
+
+| Repository | Language | License | Stars / Forks | SDK (`min`/`target`/`compile`) | Vision / ML Stack | Last Updated |
+| --- | --- | --- | --- | --- | --- | --- |
+| [`7wiligh7/Air-gesture`](https://github.com/7wiligh7/Air-gesture) | Kotlin | MIT | 2 / 0 | 26 / 35 / 35 | CameraX 1.3.1, MediaPipe `tasks-vision:0.10.18` (`hand_landmarker.task`) | 2026-11-10 |
+| [`VerFer2521/AirGestures`](https://github.com/VerFer2521/AirGestures) | Kotlin | MIT | 0 / 0 | 24 / 37 / *37+* | CameraX 1.3.4, MediaPipe `tasks-vision:0.10.14` (`gesture_recognizer.task`) | 2026-10-24 |
+| [`bareqmaher-arch/Air-Gesture-Mobile`](https://github.com/bareqmaher-arch/Air-Gesture-Mobile) | Kotlin | **None** | 0 / 0 | 26 / 35 / 35 | CameraX 1.3.2, MediaPipe `tasks-vision:0.10.14` (Hand Landmarker) | 2026-05-06 |
+| [`Git-Frk/GestureControl`](https://github.com/Git-Frk/GestureControl) | Kotlin | MIT | 1 / 2 | 33 / 35 / 35 | CameraX 1.4.2, MediaPipe `tasks-vision:0.10.21` (`hand_landmarker.task`) | 2026-12-04 |
+| [`Serg1o2/GestureControl`](https://github.com/Serg1o2/GestureControl) | Kotlin | MIT | 1 / 0 | 26 / 35 / 35 | CameraX 1.4.1, MediaPipe `tasks-vision:0.10.20`, LiteRT 1.4.2, Compose BOM 2024.12.01, Hilt 2.53.1, Room 2.6.1 | 2026-10-24 |
+| [`ayxse/MotionScroll`](https://github.com/ayxse/MotionScroll) | Kotlin | Apache-2.0 | 29 / 1 | 24 / 34 / 34 | CameraX, ML Kit Face Detection, Compose BOM 2023.10.01 | 2026-11-24 |
+
+> **License note:** `bareqmaher-arch/Air-Gesture-Mobile` has **no license file** (`NONE`). AeroFlow does not copy or derive code from it. All other surveyed repos use MIT or Apache-2.0; AeroFlow itself is licensed under **Apache-2.0** (`LICENSE`). `Serg1o2/GestureControl` additionally licenses its trained models separately under CC BY-SA 4.0 / CC BY 4.0 (`LICENSE-MODELS.md`).
+
+### Per-Repository Architecture Notes
+
+#### 1. `7wiligh7/Air-gesture` (MIT)
+- **Architecture:** Low-resolution front camera analysis stream (`256×192`, no preview required) → MediaPipe Hand Landmarker (21 keypoints) → `HandGestureDetector` (pose classification + wave & cursor state machines) → `AirGestureService` (`AccessibilityService`) → `GestureExecutor` (`GestureDescription` dispatch).
+- **Notable patterns:**
+  - `FakeLifecycleOwner` to bind CameraX cleanly inside a background service.
+  - Adaptive idle throttling (5 fps when idle, full rate when a hand appears) and screen-off pause.
+  - Distance gating via palm span (wrist → middle MCP) to ignore distant passersby (> 70–90 cm).
+  - Multi-hand tie-breaking favoring the hand closest to frame center.
+  - Dedicated `GameGuard` and `GestureTileService` (Quick Settings toggle) plus lightweight `WaveHintOverlay` pill feedback.
+- **Pitfalls:** Relies heavily on hardcoded GPU delegate assumptions; non-Compose XML UI; Chinese-only docs/strings.
+
+#### 2. `VerFer2521/AirGestures` (MIT)
+- **Architecture:** Classic View-based Activities (`MainActivity`, `OnboardingActivity`, `GuideActivity`, `SettingsActivity`) + `GestureEngine` + `AirGestureAccessibilityService` + `OverlayService` + `PhoneActions` + `Autopilot` (voice commands).
+- **Notable patterns:**
+  - Battery saver pauses the camera when the screen turns off.
+  - Dedicated visual feedback widgets (`HandSkeletonOverlayView`, `HoldRingView`, `HandStageView`) that show hand skeleton without displaying the user's face.
+- **Pitfalls:** Uses `gesture_recognizer.task` instead of raw landmarks (less flexible for custom AeroFlow gestures like pinch-drag and snap/flick state machines), mixes voice/TTS/DeviceAdmin/Autopilot scope, bundles `MyDeviceAdminReceiver` and `targetSdk = 37` with older `tasks-vision:0.10.14`, and lacks modular architecture or unit tests.
+
+#### 3. `bareqmaher-arch/Air-Gesture-Mobile` (No License)
+- **Architecture:** Minimal 4-class Kotlin app (`MainActivity`, `FloatingOverlayService`, `GestureAccessibilityService`, `HandDetector`) built solely for 1-finger / 2-finger vertical swipes in short-video apps (Reels/TikTok/Shorts).
+- **Notable patterns:** Confirms that a ~0.3s pose-hold progress indicator on a floating toggle reduces accidental swipes.
+- **Pitfalls:** No license (do not copy code), hardcodes short-form video swipe gestures only, Groovy Gradle, older dependencies.
+
+#### 4. `Git-Frk/GestureControl` (MIT)
+- **Architecture:** Cleanly separated packages under `dev.gestureos`:
+  - `camera/CameraSession.kt` and `tracking/HandTracker.kt`
+  - `recognition/` (`GestureClassifier`, `GestureStateMachine`, `HandGeometry`, `LandmarkSmoother`, `RecognitionConfig`)
+  - `cursor/` (`CursorFilter`, `CursorMapping`, `CursorPoseDetector`, `CursorStateMachine`)
+  - `motion/` (`MotionPoseDetector`, `MotionStateMachine`)
+  - `accessibility/` (`DispatchGuard`, `DisplayMapping`, `SwipeGeometry`, `SystemCursorEngine`, `SystemCursorOverlay`, `SystemInteractionEngine`)
+  - `service/` (`TrackingLifecycle`, `TrackingService`, `TrackingStore`)
+- **Notable patterns:**
+  - Downloads `hand_landmarker.task` via Gradle from the official GCS URL rather than committing large binaries to Git.
+  - Explicit `DispatchGuard` and `DisplayMapping` to handle rotation, mirroring, and gesture cooldowns.
+  - Tested on a budget tablet (Nokia T20, 60–90 cm distance) — very relevant for mid/low-end hardware like Helio G85.
+  - Foreground service with an explicit **Stop tracking** notification action.
+- **Pitfalls:** `minSdk = 33`, which excludes Android 8–12 devices.
+
+#### 5. `Serg1o2/GestureControl` (MIT for code)
+- **Architecture:** Most mature modern stack among the surveyed projects. Multi-module Gradle setup (including `:gestures` pure JVM/Kotlin logic tests), Jetpack Compose + Material 3, Hilt, Room, DataStore, CameraX, MediaPipe Hand Landmarker, and a fine-tuned LiteRT pose classifier.
+- **Notable patterns:**
+  - **`SecureWindowProbe.kt`**: Probes/handles protected windows honestly rather than silently assuming `dispatchGesture` always works.
+  - **`ScreenStateMonitor.kt`**: Stops camera immediately on screen-off/lock.
+  - **`AccessibilityDisclosureScreen.kt`**: Prominent in-app disclosure before requesting Accessibility permission.
+  - **Per-app scoping (`ForegroundAppTracker`)**: Only activates the camera/gestures for user-selected apps.
+  - **Deterministic state machine** layered on top of landmark detection for trajectories, holds, and debouncing (plus measured phantom-trigger and low-light evaluations).
+  - **Pure Kotlin gesture module unit tests** (`./gradlew :gestures:test`) — enables CI verification without an emulator.
+  - Downloads `hand_landmarker.task` at build time rather than storing the binary in Git.
+- **Pitfalls:** Adds Python/TensorFlow ML training pipeline complexity and custom LiteRT model licensing; AeroFlow keeps v1 focused on MediaPipe Hand Landmarker + deterministic Kotlin state machines.
+
+#### 6. `ayxse/MotionScroll` (Apache-2.0)
+- **Architecture:** Compact Compose + CameraX + ML Kit Face Detection app for hands-free scrolling using head tilt (`CameraService`, `CameraOverlayService`, `ScrollAccessibilityService`).
+- **Notable patterns:**
+  - Three explicit scroll modes: **Continuous**, **Skip** (fixed distance + cooldown), and **Delay** (fixed distance + configurable cooldown).
+  - Emphasizes the critical UX requirement of a **quick-toggle overlay shortcut** so users can disable tracking immediately before using touch navigation.
+- **Pitfalls:** Uses ML Kit face detection (head tilt only, no hand gestures), older `compileSdk = 34` / Compose BOM `2023.10.01`, default template package `com.example.cameraapp`.
+
+---
+
+## 2. Official MediaPipe Tasks Vision Reference
+
+Verified sources:
+- Android Setup Guide: `https://developers.google.com/edge/mediapipe/solutions/setup_android`
+- Hand Landmarker Guide: `https://developers.google.com/edge/mediapipe/solutions/vision/hand_landmarker`
+- Official Android Sample (`HandLandmarkerHelper.kt`): `https://github.com/google-ai-edge/mediapipe-samples/tree/main/examples/hand_landmarker/android`
+
+### Verified Artifact & Model Coordinates
+
+> **Important:** `com.google.mediapipe:tasks-vision` is published on **Google Maven (`google()` / `https://dl.google.com/dl/android/maven2/`)**, **not** Maven Central (`repo1.maven.org` returns HTTP 404).
+
+- **Latest verified release on Google Maven:** `com.google.mediapipe:tasks-vision:1.5.0`
+  - Metadata `lastUpdated`: `20261218165529` (December 18, 2026)
+  - POM check (`tasks-vision-1.5.0.pom`): `HTTP/2 200`
+  - Note: `1.4.0` is also published (`HTTP/2 200`).
+  - Older surveyed repos pinned `0.10.14`–`0.10.21` (2024–2025).
+  - Note: Google's Android setup guide documents `minSdk = 28` for MediaPipe Tasks as of late 2026.
+- **Official Hand Landmarker model URL:**
+  - `https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task`
+  - Verified: `HTTP/2 200`, `7,819,105` bytes (~7.46 MiB), `last-modified: Wed, 26 Apr 2023 03:33:24 GMT`, MD5 (base64): `FTGEMOo4UWcP6ZFBFqnPrQ==`, CRC32C: `jJyZRw==`.
+
+### Official `HandLandmarkerHelper` Patterns to Adopt
+- Use `RunningMode.LIVE_STREAM` with `setResultListener` and `setErrorListener` for non-blocking camera streams.
+- Reuse a single `HandLandmarker` instance per active session; always `close()` on service teardown to avoid native memory leaks.
+- Run inference on a dedicated background executor / single-threaded dispatcher (never the main thread).
+- Support graceful fallback from `Delegate.GPU` to `Delegate.CPU` when GPU initialization fails (common on emulators and certain mid/low-end GPUs).
+- Remember to pass strictly monotonically increasing `timestampMs` values to `detectAsync(...)`.
+
+---
+
+## 3. Summary: What AeroFlow Adopts vs Avoids
+
+### Adopt
+- **Modular Kotlin architecture** with a pure Kotlin gesture/state-machine module testable on the JVM (inspired by `Serg1o2/GestureControl` and `Git-Frk/GestureControl`).
+- **MediaPipe Hand Landmarker (`hand_landmarker.task`)** in `LIVE_STREAM` mode with 21 3D landmarks, CPU/GPU delegate fallback, and monotonically increasing timestamps.
+- **Low-resolution analysis stream** + **adaptive idle throttling** + **screen-off pause** + **palm-span distance gating** (inspired by `7wiligh7/Air-gesture` and `Serg1o2/GestureControl`).
+- **Deterministic state machines** with hold-progress feedback, One-Euro / EMA landmark smoothing, cooldowns, and `DispatchGuard` (inspired by `Git-Frk/GestureControl`, `Serg1o2/GestureControl`, and `ayxse/MotionScroll`).
+- **Foreground service** with `camera` foreground service type, persistent **Pause / Stop** notification controls, and a **Quick Settings Tile**.
+- **Prominent Accessibility disclosure** and **floating quick-toggle pill** (inspired by `Serg1o2/GestureControl` and `ayxse/MotionScroll`).
+- **Build-time model download** (or user-provided asset fetch) with checksum verification instead of committing large binary blobs to Git.
+
+### Avoid
+- Copying code from unlicensed repositories (`bareqmaher-arch/Air-Gesture-Mobile`).
+- Committing `.task` model binaries or release keystores to Git history.
+- Bundling unrelated scope such as voice autopilot, DeviceAdmin receivers, or custom TensorFlow training pipelines in v1.
+- Assuming `Delegate.GPU` works on every device/emulator without a CPU fallback.
+- Requiring `minSdk 33` unnecessarily or ignoring Android 12–15 background camera and accessibility sideloading rules.
+- Hiding Android OS limitations (e.g., `FLAG_SECURE`, DRM, restricted settings).

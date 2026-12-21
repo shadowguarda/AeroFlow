@@ -1,0 +1,71 @@
+# AeroFlow Known Limitations & Android OS Constraints
+
+AeroFlow is built strictly with public Android APIs (no root, no Xposed, no hidden APIs, no ADB-only privileges required for normal use). As a result, several real-world Android platform, hardware, and computer-vision constraints apply.
+
+## 1. Accessibility & `dispatchGesture(...)` Restrictions
+
+- **Protected windows (`FLAG_SECURE` / DRM / Banking / Lock Screen):**
+  - Android blocks or suppresses accessibility gesture injection and screen observation on security-sensitive windows such as banking apps, password managers, credential prompts, DRM-protected video players (Widevine L1), and the keyguard/lock screen.
+  - Some apps explicitly ignore synthetic touch events (`MotionEvent.FLAG_IS_ACCESSIBILITY_EVENT`) or disallow obscured touches.
+- **No multitouch hardware parity:**
+  - `AccessibilityService.dispatchGesture` synthesizes `GestureDescription` strokes with finite latency (typically 50–150 ms end-to-end including frame capture and inference). It is well suited for taps, swipes, scrolls, and media controls, **not** twitch gaming or low-latency drawing.
+- **App compatibility:**
+  - Certain fullscreen games, remote-desktop apps, or custom OpenGL/Vulkan canvases may not respond cleanly to dispatched strokes or may show anti-overlay warnings.
+
+## 2. Background Camera Restrictions (Android 12–15)
+
+- **Foreground service requirement:**
+  - Android 12+ strictly restricts starting camera-using foreground services from the background. AeroFlow must be started by the user while visible (or via an explicit user interaction such as the Quick Settings Tile where permitted) and must declare `foregroundServiceType="camera"` with a persistent notification.
+- **Android 14+ (API 34) & Android 15 (API 35):**
+  - Starting a `camera` foreground service requires the `FOREGROUND_SERVICE_CAMERA` permission and runtime `CAMERA` permission already granted.
+  - Users can tap the Android system **privacy chip** (green camera dot) or Quick Settings **Camera Access** toggle to cut camera access globally at any time; AeroFlow must handle silent/empty frames and camera revocation gracefully.
+- **Single-camera contention:**
+  - If another app (Camera, video call, face unlock) opens the front camera, Android revokes AeroFlow's camera session. AeroFlow pauses tracking and releases the camera cleanly until the user resumes.
+- **Aggressive OEM battery killers:**
+  - OEMs (Xiaomi/MIUI/HyperOS, Oppo/Realme/ColorOS, Vivo/Funtouch, Samsung One UI) may terminate long-running foreground services unless the user sets AeroFlow's battery usage to **Unrestricted**.
+
+## 3. Special Permissions
+
+- **`SYSTEM_ALERT_WINDOW` (Display over other apps):**
+  - Required for the floating cursor, hold-progress ring, and quick-toggle pill. Users must grant it manually in System Settings. On some Android Go / restricted devices this permission is unavailable.
+- **`WRITE_SETTINGS` (Modify system settings):**
+  - Required to adjust screen brightness directly via gestures. Like overlays, it must be granted manually via the system settings screen (`ACTION_MANAGE_WRITE_SETTINGS`).
+- **Screenshot (`takeScreenshot`, API 28+ / Global Action `GLOBAL_ACTION_TAKE_SCREENSHOT`):**
+  - Global screenshot via `AccessibilityService` is only available on **Android 9 (API 28) and above**. Older devices cannot trigger screenshots through Accessibility without MediaProjection.
+  - Screenshots of `FLAG_SECURE` windows fail or return blank content by OS design.
+- **Volume & Media Control:**
+  - Media play/pause/skip uses standard `AudioManager.dispatchMediaKeyEvent` / media session APIs. Some apps only respond when actively holding media focus.
+
+## 4. Play Protect & Restricted Settings on Sideloaded APKs (Android 13+)
+
+- **Android 13+ "Restricted Settings":**
+  - When AeroFlow is installed from an APK outside Google Play (sideloaded), Android disables the **Accessibility Service** toggle by default with a *"Restricted setting — For your security, this setting is currently unavailable"* message.
+  - Users must open **Settings → Apps → AeroFlow → ⋮ (top right) → Allow restricted settings**, authenticate (PIN/biometric), and then return to **Accessibility** to enable AeroFlow.
+- **Google Play Protect warnings:**
+  - Sideloaded apps that combine `CAMERA`, `SYSTEM_ALERT_WINDOW`, and `BIND_ACCESSIBILITY_SERVICE` frequently trigger Play Protect review warnings because those permissions are also abused by malware.
+  - AeroFlow mitigates user risk by being **100% open source, offline-first (no `INTERNET` permission in the app manifest), and verifiable via reproducible builds**. Users must never grant Accessibility to untrusted forks.
+
+## 5. Hardware, CPU & Thermal Constraints (e.g., MediaTek Helio G85)
+
+- **Sustained CPU/GPU load:**
+  - Continuous front-camera capture + MediaPipe Hand Landmarker inference draws significant power. On entry-to-mid-range SoCs such as the **MediaTek Helio G85** (2× Cortex-A75 @ 2.0 GHz + 6× Cortex-A55 @ 1.8 GHz, Mali-G52 MC2):
+    - Expect higher battery drain during continuous active tracking.
+    - Prolonged sessions in warm ambient environments can trigger thermal throttling after 10–20 minutes, reducing effective inference FPS and increasing gesture latency.
+    - **Mitigations built into AeroFlow:** low-resolution analysis stream (e.g., `256×192` or `320×240`), adaptive idle frame-rate throttling when no hand is detected, immediate pause on screen-off/lock, and configurable CPU/GPU delegate selection with CPU fallback.
+- **GPU delegate variance:**
+  - `Delegate.GPU` is faster on many chipsets but can fail to initialize, leak memory, or produce driver glitches on some Mali/PowerVR GPUs and emulators. CPU (`Delegate.CPU`) is slower per frame but maximally compatible.
+- **16 KB page-size / ABI support:**
+  - Verify native `.so` compatibility from `com.google.mediapipe:tasks-vision` on target devices and `arm64-v8a` / `armeabi-v7a` ABIs before distributing release APKs.
+
+## 6. Computer Vision, Lighting & Occlusion Limits
+
+- **No depth sensor (monocular 2D RGB front camera):**
+  - AeroFlow estimates "distance" heuristically from 2D palm span (wrist-to-MCP distance). Very large or small hands, or extreme wrist tilt, affect distance gating.
+- **Low light & backlighting:**
+  - Front cameras typically have small sensors and no flash. Dim rooms, strong backlighting (window/lamp behind the user), or colored RGB lighting degrade landmark stability and increase jitter or false negatives.
+- **Occlusion & self-occlusion:**
+  - Gestures requiring fine relative finger positions (e.g., **pinch**, **snap**, **OK**, or **three-finger navigation**) are unreliable when the palm is turned away from the camera, fingers overlap along the camera axis, or the hand is partially clipped by the camera's field of view (FOV).
+- **Motion blur:**
+  - Fast flicks/waves in low light produce motion blur that can temporarily drop landmarks from MediaPipe, causing missed triggers.
+- **False positives (phantom triggers):**
+  - Bystanders, faces/skin-toned backgrounds, or casual hand movement while typing/eating can resemble gesture poses. Always keep the **quick-toggle overlay pill** accessible or use **pause / screen-off** safeguards.

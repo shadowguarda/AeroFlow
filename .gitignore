@@ -1,0 +1,49 @@
+# Built application files
+*.apk
+*.aab
+*.ap_
+*.dex
+
+# Signing secrets (NEVER commit)
+*.jks
+*.keystore
+*.p12
+*.pepk
+*.b64
+signing.properties
+keystore.properties
+
+# Local environment
+local.properties
+
+# Gradle & build outputs
+.gradle/
+**/build/
+!gradle/wrapper/gradle-wrapper.jar
+
+# IDE files
+.idea/
+*.iml
+.vscode/
+*.swp
+*.swo
+
+# Android Studio / profiler
+captures/
+.externalNativeBuild/
+.cxx/
+output-metadata.json
+
+# OS generated files
+.DS_Store
+Thumbs.db
+
+# Downloaded model binaries? Note: scripts/download_hand_landmarker.sh fetches this.
+# Keep tracked or fetched in CI? We leave app/src/main/assets/hand_landmarker.task tracked
+# so offline local builds work, while documenting scripts/download_hand_landmarker.sh.
+# (Uncomment if moving to release/CI-only download)
+# app/src/main/assets/hand_landmarker.task
+
+# Logs & temp
+*.log
+*.tmp

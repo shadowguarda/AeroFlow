@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="aeroflow_accessibility_service_label">AeroFlow Air Gesture Control</string>
+    <string name="aeroflow_accessibility_service_description">Executes touchless air gestures (scroll, swipe, tap, back, home, recents) on your behalf and detects the active app to switch gesture profiles. AeroFlow does not read screen content or transmit any data.</string>
+</resources>
