@@ -16,7 +16,10 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.view.animation.DecelerateInterpolator
+import android.view.animation.LinearInterpolator
+import com.aeroflow.core.cursor.CursorImageStore
 import com.aeroflow.core.model.AirMouseState
+import com.aeroflow.core.model.CursorConfig
 import com.aeroflow.core.model.DiagnosticMetrics
 import com.aeroflow.core.model.HandFrame
 import com.aeroflow.core.model.OverlayConfig
@@ -25,6 +28,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlin.math.abs
+import kotlin.math.hypot
 
 /**
  * Manages AeroFlow's `TYPE_APPLICATION_OVERLAY` windows:
@@ -61,13 +65,19 @@ class OverlayWindowManager(
     val hapticFeedbackHelper = HapticFeedbackHelper(context)
 
     private var currentConfig: OverlayConfig = OverlayConfig()
-    private var cursorStyle: CursorStyle = CursorStyle.NEON
+    private var cursorConfig: CursorConfig = CursorConfig()
     private var accentColor: Int = Color.parseColor("#38BDF8")
     private var autoHideTimeoutMs: Long = DEFAULT_AUTO_HIDE_TIMEOUT_MS
     private var idleDimTimeoutMs: Long = DEFAULT_IDLE_DIM_TIMEOUT_MS
 
     private var cursorView: AirMouseCursorView? = null
     private var cursorParams: WindowManager.LayoutParams? = null
+    private var cursorAnimator: ValueAnimator? = null
+    private var shownX: Float? = null
+    private var shownY: Float? = null
+    private var activityX = 0f
+    private var activityY = 0f
+    private var customImageLoadedFor: Long? = null
 
     private var panelView: FloatingControlPanelView? = null
     private var panelParams: WindowManager.LayoutParams? = null
@@ -104,6 +114,10 @@ class OverlayWindowManager(
         monitorView?.setDimmed(true)
     }
 
+    private val cursorHideRunnable = Runnable {
+        cursorView?.animate()?.alpha(0f)?.setDuration(220L)?.start()
+    }
+
     fun canDrawOverlays(): Boolean = Settings.canDrawOverlays(context)
 
     fun getCursorNormalizedPosition(): Pair<Float, Float> = _cursorNormalized.value
@@ -115,14 +129,27 @@ class OverlayWindowManager(
     }
 
     fun setCursorStyle(style: CursorStyle) {
-        cursorStyle = style
-        runOnMain { cursorView?.cursorStyle = style }
+        setCursorConfig(cursorConfig.copy(style = style))
+    }
+
+    /** Applies persisted pointer appearance and motion settings. */
+    fun setCursorConfig(config: CursorConfig) {
+        val updated = config.sanitized()
+        val changed = updated != cursorConfig
+        cursorConfig = updated
+        airMouseController.updateConfig(updated.toAirMouseConfig())
+        if (!changed) return
+        runOnMain {
+            applyCursorAppearance()
+            refreshCursorWindow()
+            wakeCursor()
+        }
     }
 
     fun setAccentColor(color: Int) {
         accentColor = color
         runOnMain {
-            cursorView?.accentColor = color
+            cursorView?.accentColor = resolveCursorColor()
             panelView?.updateStyle(currentConfig.opacity, config.bubbleSizeDpOrDefault(), color)
         }
     }
@@ -192,7 +219,11 @@ class OverlayWindowManager(
         airMouseController.updateScreenSize(w, h)
         val move = airMouseController.processNormalizedInput(rawX, rawY)
         _cursorNormalized.value = move.normalizedX to move.normalizedY
-        positionCursorOnMain(move.screenX, move.screenY, show = currentConfig.showCursor)
+        runOnMain {
+            val view = cursorView ?: return@runOnMain
+            view.visibility = if (currentConfig.showCursor) View.VISIBLE else View.GONE
+            if (currentConfig.showCursor) moveCursorTo(move.screenX, move.screenY)
+        }
         return move.normalizedX to move.normalizedY
     }
 
@@ -299,6 +330,12 @@ class OverlayWindowManager(
             mainHandler.removeCallbacks(autoHideRunnable)
             mainHandler.removeCallbacks(panelDimRunnable)
             mainHandler.removeCallbacks(monitorDimRunnable)
+            mainHandler.removeCallbacks(cursorHideRunnable)
+            cursorAnimator?.cancel()
+            cursorAnimator = null
+            shownX = null
+            shownY = null
+            customImageLoadedFor = null
             safeRemoveView(cursorView)
             safeRemoveView(panelView)
             safeRemoveView(monitorView)
@@ -341,7 +378,8 @@ class OverlayWindowManager(
             view.setPinchActive(state.isPinching, state.isDragging)
             view.setDwellProgress(state.dwellProgress)
             if (state.active) {
-                updateCursorLayoutPosition(screenX, screenY)
+                if (state.isPinching) wakeCursor()
+                moveCursorTo(screenX, screenY)
             }
         }
     }
@@ -390,12 +428,11 @@ class OverlayWindowManager(
     // -------------------------------------------------------------------------
 
     private fun applyConfigInternal(config: OverlayConfig) {
-        cursorView?.apply {
-            cursorSizeDp = config.cursorSizeDp
-            cursorOpacity = config.opacity
-            cursorStyle = this@OverlayWindowManager.cursorStyle
-            accentColor = this@OverlayWindowManager.accentColor
-            visibility = if (config.showCursor && lastAirMouseEnabled) View.VISIBLE else View.GONE
+        cursorView?.visibility = if (config.showCursor && lastAirMouseEnabled) View.VISIBLE else View.GONE
+        if (cursorView?.cursorSizeDp != config.cursorSizeDp) {
+            applyCursorAppearance()
+            refreshCursorWindow()
+            wakeCursor()
         }
         panelView?.updateStyle(config.opacity, config.bubbleSizeDp, accentColor)
         panelView?.updateTrackerShortCode(lastTrackerShortCode)
@@ -408,39 +445,146 @@ class OverlayWindowManager(
         )
     }
 
+    private fun resolveCursorColor(): Int = cursorConfig.colorArgb?.toInt() ?: accentColor
+
+    private fun applyCursorAppearance() {
+        val view = cursorView ?: return
+        view.cursorStyle = cursorConfig.style
+        view.cursorSizeDp = currentConfig.cursorSizeDp
+        view.accentColor = resolveCursorColor()
+        view.cursorOpacity = cursorConfig.opacity
+        view.glowEnabled = cursorConfig.glowEnabled
+        view.clickAnimationEnabled = cursorConfig.clickAnimationEnabled
+        view.trailEnabled = cursorConfig.trailEnabled
+        if (customImageLoadedFor != cursorConfig.customImageRevision) {
+            view.customBitmap = CursorImageStore.load(context)
+            customImageLoadedFor = cursorConfig.customImageRevision
+        }
+    }
+
+    /** Shows the pointer again and restarts the idle auto-hide countdown. */
+    private fun wakeCursor() {
+        val view = cursorView ?: return
+        mainHandler.removeCallbacks(cursorHideRunnable)
+        view.animate().cancel()
+        view.alpha = view.cursorOpacity
+        if (cursorConfig.autoHideMs > 0L) {
+            mainHandler.postDelayed(cursorHideRunnable, cursorConfig.autoHideMs)
+        }
+    }
+
+    /** Glides to the new position so ~15-30 FPS tracking still looks continuous. */
+    private fun moveCursorTo(x: Float, y: Float) {
+        if (hypot(x - activityX, y - activityY) > ACTIVITY_THRESHOLD_PX) {
+            activityX = x
+            activityY = y
+            wakeCursor()
+        }
+        val fromX = shownX
+        val fromY = shownY
+        cursorAnimator?.cancel()
+        if (fromX == null || fromY == null) {
+            placeCursor(x, y)
+            return
+        }
+        if (fromX == x && fromY == y) return
+        cursorAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = GLIDE_MS
+            interpolator = LinearInterpolator()
+            addUpdateListener { anim ->
+                val t = anim.animatedValue as Float
+                placeCursor(fromX + (x - fromX) * t, fromY + (y - fromY) * t)
+            }
+            start()
+        }
+    }
+
+    private fun placeCursor(x: Float, y: Float) {
+        val view = cursorView ?: return
+        val params = cursorParams ?: return
+        shownX = x
+        shownY = y
+        if (cursorConfig.trailEnabled) {
+            view.setAnchor(x, y)
+        } else {
+            params.x = (x - params.width / 2f).toInt()
+            params.y = (y - params.height / 2f).toInt()
+            view.setAnchor(null, null)
+            safeUpdateLayout(view, params)
+        }
+    }
+
+    /** Full-screen window while the trail is on, otherwise a small one that follows the pointer. */
+    private fun sizeCursorWindow(view: AirMouseCursorView, params: WindowManager.LayoutParams) {
+        val (w, h) = getScreenSizePx()
+        if (cursorConfig.trailEnabled) {
+            params.width = w
+            params.height = h
+            params.x = 0
+            params.y = 0
+        } else {
+            val extent = view.windowExtentPx()
+            params.width = extent
+            params.height = extent
+            params.x = ((shownX ?: (w * 0.5f)) - extent / 2f).toInt()
+            params.y = ((shownY ?: (h * 0.5f)) - extent / 2f).toInt()
+        }
+    }
+
+    private fun refreshCursorWindow() {
+        val view = cursorView ?: return
+        val params = cursorParams ?: return
+        sizeCursorWindow(view, params)
+        safeUpdateLayout(view, params)
+        val (w, h) = getScreenSizePx()
+        placeCursor(shownX ?: (w * 0.5f), shownY ?: (h * 0.5f))
+    }
+
     private fun ensureCursorAttached() {
         if (cursorView != null || windowManager == null) return
-        val view = AirMouseCursorView(context).apply {
-            cursorStyle = this@OverlayWindowManager.cursorStyle
-            cursorSizeDp = currentConfig.cursorSizeDp
-            cursorOpacity = currentConfig.opacity
-            accentColor = this@OverlayWindowManager.accentColor
-            visibility = if (currentConfig.showCursor && lastAirMouseEnabled) View.VISIBLE else View.GONE
-        }
-
+        val view = AirMouseCursorView(context)
         val params = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
-            val (w, h) = getScreenSizePx()
-            x = (w * 0.5f).toInt()
-            y = (h * 0.5f).toInt()
+            // Window coordinates must equal screen coordinates, or clicks land off the tip.
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                layoutInDisplayCutoutMode =
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                fitInsetsTypes = 0
+            }
+            // Android 12+ blocks touches that pass through overlays more opaque than 0.8.
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                alpha = MAX_PASS_THROUGH_ALPHA
+            }
         }
+
+        cursorView = view
+        cursorParams = params
+        customImageLoadedFor = null
+        applyCursorAppearance()
+        view.visibility = if (currentConfig.showCursor && lastAirMouseEnabled) View.VISIBLE else View.GONE
+        sizeCursorWindow(view, params)
 
         try {
             windowManager.addView(view, params)
-            cursorView = view
-            cursorParams = params
         } catch (_: Throwable) {
             cursorView = null
             cursorParams = null
+            return
         }
+        val (w, h) = getScreenSizePx()
+        placeCursor(w * 0.5f, h * 0.5f)
+        wakeCursor()
     }
 
     @SuppressLint("ClickableViewAccessibility")
@@ -662,26 +806,6 @@ class OverlayWindowManager(
         }
     }
 
-    private fun positionCursorOnMain(screenX: Float, screenY: Float, show: Boolean) {
-        runOnMain {
-            val view = cursorView ?: return@runOnMain
-            view.visibility = if (show) View.VISIBLE else View.GONE
-            if (show) {
-                updateCursorLayoutPosition(screenX, screenY)
-            }
-        }
-    }
-
-    private fun updateCursorLayoutPosition(screenX: Float, screenY: Float) {
-        val view = cursorView ?: return
-        val params = cursorParams ?: return
-        val halfW = (view.measuredWidth.takeIf { it > 0 } ?: 64) / 2
-        val halfH = (view.measuredHeight.takeIf { it > 0 } ?: 64) / 2
-        params.x = (screenX - halfW).toInt()
-        params.y = (screenY - halfH).toInt()
-        safeUpdateLayout(view, params)
-    }
-
     private fun scheduleAutoHideIfExpanded() {
         mainHandler.removeCallbacks(autoHideRunnable)
         panelView?.setDimmed(false)
@@ -746,5 +870,8 @@ class OverlayWindowManager(
         const val DEFAULT_AUTO_HIDE_TIMEOUT_MS = 6000L
         const val DEFAULT_IDLE_DIM_TIMEOUT_MS = 4500L
         private const val EDGE_MARGIN_PX = 20
+        private const val GLIDE_MS = 60L
+        private const val ACTIVITY_THRESHOLD_PX = 3f
+        private const val MAX_PASS_THROUGH_ALPHA = 0.8f
     }
 }
