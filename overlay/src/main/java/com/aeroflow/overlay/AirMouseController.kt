@@ -17,7 +17,8 @@ data class AirMouseConfig(
     val handednessMode: HandednessMode = HandednessMode.RIGHT_HANDED,
     val pinchFreezeWindowMs: Long = DEFAULT_PINCH_FREEZE_WINDOW_MS,
     val doublePinchWindowMs: Long = 450L,
-    val dragHoldThresholdMs: Long = 280L
+    val dragHoldThresholdMs: Long = 280L,
+    val speedMultiplier: Float = 1.0f
 ) {
     companion object {
         const val MIN_PINCH_FREEZE_WINDOW_MS = 120L
@@ -243,7 +244,7 @@ class AirMouseController(
             sensitivity = config.sensitivity,
             exponent = config.accelerationExponent,
             dtMs = dtMs
-        )
+        ) * config.speedMultiplier.coerceIn(0.25f, 4.0f)
 
         val targetX = (currentNormalizedX + adjDx * acceleratedFactor).coerceIn(0f, 1f)
         val targetY = (currentNormalizedY + adjDy * acceleratedFactor).coerceIn(0f, 1f)
@@ -356,6 +357,15 @@ class AirMouseController(
 
     fun endTwoFingerScroll() {
         hasPreviousScrollMid = false
+    }
+
+    /** Forgets the input baseline and pinch, but keeps the pointer where it is. */
+    fun liftInput() {
+        hasPreviousInput = false
+        isPinching = false
+        isDragging = false
+        isStickyLocked = true
+        pinchFrozenUntilMs = Long.MIN_VALUE
     }
 
     fun reset() {

@@ -2,30 +2,23 @@ package com.aeroflow.overlay
 
 import android.animation.ValueAnimator
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.Paint
-import android.util.TypedValue
+import android.os.SystemClock
 import android.view.View
 import android.view.animation.DecelerateInterpolator
+import com.aeroflow.core.cursor.CursorPainter
 
-enum class CursorStyle {
-    DOT,
-    RING,
-    CROSSHAIR,
-    NEON
-}
+typealias CursorStyle = com.aeroflow.core.model.CursorStyle
 
 /**
- * Lightweight, GPU-friendly Air Mouse cursor overlay view.
- *
- * Supports DOT, RING, CROSSHAIR, and NEON styles (glowing purple `#8B5CF6` outer ring +
- * electric-blue `#38BDF8` core dot, zero heavy RenderEffect blur), customizable size/color/opacity,
- * and a smooth ring-pulse feedback animation on pinch click or drag.
+ * Air Mouse cursor overlay view. By default it is a small window drawn around its center; when the
+ * trail is on, the window covers the screen and the pointer is drawn at [setAnchor].
  */
 class AirMouseCursorView(context: Context) : View(context) {
 
-    var cursorStyle: CursorStyle = CursorStyle.NEON
+    var cursorStyle: CursorStyle = CursorStyle.ARROW
         set(value) {
             field = value
             invalidate()
@@ -34,14 +27,12 @@ class AirMouseCursorView(context: Context) : View(context) {
     var cursorSizeDp: Float = 22f
         set(value) {
             field = value.coerceIn(12f, 56f)
-            requestLayout()
             invalidate()
         }
 
     var accentColor: Int = Color.parseColor("#38BDF8")
         set(value) {
             field = value
-            updatePaints()
             invalidate()
         }
 
@@ -51,69 +42,64 @@ class AirMouseCursorView(context: Context) : View(context) {
             alpha = field
         }
 
-    private var isPinching: Boolean = false
-    private var isDragging: Boolean = false
-    private var pulseProgress: Float = 0f
-    private var dwellProgress: Float = 0f
-    private var pulseAnimator: ValueAnimator? = null
+    var glowEnabled: Boolean = true
+        set(value) {
+            field = value
+            invalidate()
+        }
 
-    private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.FILL
-    }
-    private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeCap = Paint.Cap.ROUND
-    }
-    private val outerHaloPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-    }
-    private val neonGlowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-    }
-    private val neonCorePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.FILL
-    }
-    private val dwellArcPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeCap = Paint.Cap.ROUND
-    }
+    var clickAnimationEnabled: Boolean = true
+
+    var trailEnabled: Boolean = false
+        set(value) {
+            field = value
+            if (!value) trail.clear()
+            invalidate()
+        }
+
+    var customBitmap: Bitmap? = null
+        set(value) {
+            field = value
+            invalidate()
+        }
+
+    private val painter = CursorPainter(resources.displayMetrics.density)
+    private val trail = ArrayDeque<Triple<Float, Float, Long>>()
+    private var anchorX: Float? = null
+    private var anchorY: Float? = null
+    private var isPinching = false
+    private var isDragging = false
+    private var pulseProgress = 0f
+    private var dwellProgress = 0f
+    private var pulseAnimator: ValueAnimator? = null
 
     init {
         isClickable = false
         isFocusable = false
         alpha = cursorOpacity
-        updatePaints()
     }
 
-    private fun updatePaints() {
-        val activeColor = if (isDragging) Color.parseColor("#10B981") else accentColor
-        fillPaint.color = activeColor
-        strokePaint.color = activeColor
-        strokePaint.strokeWidth = dpToPx(2.2f)
-        outerHaloPaint.color = Color.argb(120, Color.red(activeColor), Color.green(activeColor), Color.blue(activeColor))
-        outerHaloPaint.strokeWidth = dpToPx(1.8f)
+    /** Side length of the small (non-trail) window, big enough for the pointer and click ring. */
+    fun windowExtentPx(): Int =
+        (cursorSizeDp * 3.4f * resources.displayMetrics.density).toInt().coerceAtLeast(64)
 
-        // Lightweight Neon Glass palette (no RenderEffect blur)
-        val purpleColor = if (isDragging) Color.parseColor("#10B981") else NEON_PURPLE
-        neonGlowPaint.color = purpleColor
-        neonCorePaint.color = if (isDragging) Color.WHITE else NEON_BLUE
-
-        dwellArcPaint.color = Color.WHITE
-        dwellArcPaint.strokeWidth = dpToPx(2.0f)
+    /** Hotspot position inside the view, or null to use the view center. */
+    fun setAnchor(x: Float?, y: Float?) {
+        anchorX = x
+        anchorY = y
+        if (trailEnabled && x != null && y != null) {
+            trail.addLast(Triple(x, y, SystemClock.uptimeMillis()))
+            while (trail.size > MAX_TRAIL_POINTS) trail.removeFirst()
+        }
+        invalidate()
     }
 
     fun setPinchActive(pinching: Boolean, dragging: Boolean) {
-        val stateChanged = (isPinching != pinching) || (isDragging != dragging)
-        if (!stateChanged) return
+        if (isPinching == pinching && isDragging == dragging) return
         val justPinched = pinching && !isPinching
         isPinching = pinching
         isDragging = dragging
-        updatePaints()
-        if (justPinched) {
-            triggerPinchPulse()
-        } else {
-            invalidate()
-        }
+        if (justPinched && clickAnimationEnabled) triggerPinchPulse() else invalidate()
     }
 
     fun setDwellProgress(progress: Float) {
@@ -137,105 +123,42 @@ class AirMouseCursorView(context: Context) : View(context) {
         }
     }
 
-    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-        // Reserve extra space around cursor for the click pulse ring and neon halo.
-        val sizePx = dpToPx(cursorSizeDp * 2.4f).toInt().coerceAtLeast(52)
-        setMeasuredDimension(sizePx, sizePx)
-    }
-
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
-        val cx = width * 0.5f
-        val cy = height * 0.5f
-        val baseRadius = dpToPx(cursorSizeDp * 0.5f)
-        val scale = if (isPinching || isDragging) 0.86f else 1.0f
-        val radius = baseRadius * scale
+        val x = anchorX ?: (width * 0.5f)
+        val y = anchorY ?: (height * 0.5f)
+        val color = if (isDragging) DRAG_COLOR else accentColor
 
-        // Optional click/drag pulse ring
-        if (pulseProgress > 0f && pulseProgress < 1f) {
-            val pulseRadius = baseRadius * (1.0f + pulseProgress * 1.15f)
-            outerHaloPaint.alpha = ((1f - pulseProgress) * 210f).toInt().coerceIn(0, 255)
-            canvas.drawCircle(cx, cy, pulseRadius, outerHaloPaint)
+        if (trailEnabled) {
+            val now = SystemClock.uptimeMillis()
+            while (trail.isNotEmpty() && now - trail.first().third > TRAIL_LIFETIME_MS) trail.removeFirst()
+            trail.forEach { (tx, ty, time) ->
+                val strength = 1f - (now - time).toFloat() / TRAIL_LIFETIME_MS
+                painter.drawTrailDot(canvas, tx, ty, cursorSizeDp, color, strength)
+            }
+            if (trail.isNotEmpty()) postInvalidateOnAnimation()
         }
 
-        when (cursorStyle) {
-            CursorStyle.DOT -> {
-                canvas.drawCircle(cx, cy, radius * 0.45f, fillPaint)
-                strokePaint.color = Color.argb(190, 255, 255, 255)
-                strokePaint.strokeWidth = dpToPx(1.5f)
-                canvas.drawCircle(cx, cy, radius * 0.45f, strokePaint)
-                updatePaints()
-            }
-            CursorStyle.RING -> {
-                fillPaint.alpha = if (isPinching || isDragging) 140 else 55
-                canvas.drawCircle(cx, cy, radius * 0.72f, fillPaint)
-                fillPaint.alpha = 255
-                canvas.drawCircle(cx, cy, radius * 0.72f, strokePaint)
-                canvas.drawCircle(cx, cy, dpToPx(2.8f), fillPaint)
-            }
-            CursorStyle.CROSSHAIR -> {
-                val arm = radius * 0.9f
-                val gap = dpToPx(3.5f)
-                canvas.drawLine(cx - arm, cy, cx - gap, cy, strokePaint)
-                canvas.drawLine(cx + gap, cy, cx + arm, cy, strokePaint)
-                canvas.drawLine(cx, cy - arm, cx, cy - gap, strokePaint)
-                canvas.drawLine(cx, cy + gap, cx, cy + arm, strokePaint)
-                canvas.drawCircle(cx, cy, dpToPx(2.0f), fillPaint)
-            }
-            CursorStyle.NEON -> {
-                val ringRadius = radius * 0.78f
-                // Soft outer translucent purple glow rings (zero GPU blur cost)
-                neonGlowPaint.strokeWidth = dpToPx(5.5f)
-                neonGlowPaint.alpha = if (isPinching || isDragging) 85 else 52
-                canvas.drawCircle(cx, cy, ringRadius, neonGlowPaint)
-
-                neonGlowPaint.strokeWidth = dpToPx(3.2f)
-                neonGlowPaint.alpha = if (isPinching || isDragging) 145 else 98
-                canvas.drawCircle(cx, cy, ringRadius, neonGlowPaint)
-
-                // Crisp purple outer ring
-                neonGlowPaint.strokeWidth = dpToPx(1.8f)
-                neonGlowPaint.alpha = 240
-                canvas.drawCircle(cx, cy, ringRadius, neonGlowPaint)
-
-                // Electric-blue core halo + dot
-                neonCorePaint.alpha = if (isPinching || isDragging) 120 else 72
-                canvas.drawCircle(cx, cy, dpToPx(5.4f), neonCorePaint)
-                neonCorePaint.alpha = 255
-                canvas.drawCircle(cx, cy, dpToPx(2.9f), neonCorePaint)
-            }
-        }
-
-        // Dwell-click progress arc
-        if (dwellProgress > 0.02f) {
-            val arcR = radius * 0.96f
-            canvas.drawArc(
-                cx - arcR,
-                cy - arcR,
-                cx + arcR,
-                cy + arcR,
-                -90f,
-                360f * dwellProgress,
-                false,
-                dwellArcPaint
-            )
-        }
+        painter.draw(
+            canvas, x, y, cursorSizeDp, color, cursorStyle,
+            glow = glowEnabled,
+            pressed = isPinching || isDragging,
+            pulse = pulseProgress,
+            dwell = dwellProgress,
+            custom = customBitmap
+        )
     }
 
     override fun onDetachedFromWindow() {
         pulseAnimator?.cancel()
         pulseAnimator = null
+        trail.clear()
         super.onDetachedFromWindow()
     }
 
-    private fun dpToPx(dp: Float): Float = TypedValue.applyDimension(
-        TypedValue.COMPLEX_UNIT_DIP,
-        dp,
-        resources.displayMetrics
-    )
-
-    companion object {
-        val NEON_PURPLE: Int = Color.parseColor("#8B5CF6")
-        val NEON_BLUE: Int = Color.parseColor("#38BDF8")
+    private companion object {
+        const val MAX_TRAIL_POINTS = 24
+        const val TRAIL_LIFETIME_MS = 280L
+        val DRAG_COLOR: Int = Color.parseColor("#10B981")
     }
 }
