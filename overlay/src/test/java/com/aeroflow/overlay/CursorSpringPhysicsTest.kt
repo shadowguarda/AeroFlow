@@ -27,7 +27,7 @@ class CursorSpringPhysicsTest {
 
     @Test
     fun oneEuroFilterSmoothsJitter() {
-        val filter = OneEuroFilter1D(minCutoffHz = 1.5f, beta = 0.05f)
+        val filter = OneEuroFilter1D(minCutoff = 1.5f, beta = 0.05f)
         val first = filter.filter(10f, 0.016f)
         val second = filter.filter(20f, 0.016f)
         assertEquals(10f, first, 0.01f)
@@ -47,10 +47,10 @@ class CursorSpringPhysicsTest {
     @Test
     fun pointerTapEchoGuardSwallowsNearbyEcho() {
         val guard = PointerTapEchoGuard(defaultAbsorbMs = 200L)
-        guard.arm(x = 500f, y = 600f, nowMs = 1000L)
+        guard.arm(rawX = 500f, rawY = 600f, nowMs = 1000L)
         assertTrue(guard.isArmed(1100L))
-        assertTrue(guard.shouldSwallow(x = 505f, y = 602f, nowMs = 1100L))
-        assertFalse(guard.shouldSwallow(x = 900f, y = 900f, nowMs = 1100L))
+        assertTrue(guard.shouldSwallow(rawX = 505f, rawY = 602f, isOutside = false, nowMs = 1100L))
+        assertFalse(guard.shouldSwallow(rawX = 900f, rawY = 900f, isOutside = false, nowMs = 1100L))
         guard.disarm()
         assertFalse(guard.isArmed(1100L))
     }
