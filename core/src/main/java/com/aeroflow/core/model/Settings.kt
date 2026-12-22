@@ -6,7 +6,12 @@ import kotlinx.serialization.Serializable
 enum class ThemeMode {
     SYSTEM,
     LIGHT,
-    DARK
+    DARK,
+    MIDNIGHT_OCEAN,
+    CYBERPUNK_NEON,
+    OBSIDIAN_ROSE,
+    EMERALD_FOREST,
+    SOLAR_DUSK
 }
 
 @Serializable

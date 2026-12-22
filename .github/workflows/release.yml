@@ -77,6 +77,14 @@ jobs:
           fi
           ls -lh release-assets/
 
+      - name: Upload APK workflow artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: aeroflow-release-apks
+          path: release-assets/*
+          if-no-files-found: error
+          retention-days: 30
+
       - name: Determine release tag
         id: meta
         run: |

@@ -1,5 +1,9 @@
 package com.aeroflow.ui.components
 
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.runtime.remember
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -49,36 +53,40 @@ fun GlassCard(
     content: @Composable ColumnScope.() -> Unit
 ) {
     val glass = LocalAeroGlass.current
-    val shape = RoundedCornerShape(cornerRadius)
-    val borderBrush = if (highlighted) {
-        Brush.verticalGradient(
-            colors = listOf(
-                glass.ambientBlue.copy(alpha = 0.85f),
-                glass.ambientPurple.copy(alpha = 0.50f),
-                glass.cardBorder.copy(alpha = 0.18f)
+    val shape = remember(cornerRadius) { RoundedCornerShape(cornerRadius) }
+    val borderBrush = remember(glass, highlighted) {
+        if (highlighted) {
+            Brush.verticalGradient(
+                colors = listOf(
+                    glass.ambientBlue.copy(alpha = 0.85f),
+                    glass.ambientPurple.copy(alpha = 0.50f),
+                    glass.cardBorder.copy(alpha = 0.18f)
+                )
             )
-        )
-    } else {
-        Brush.verticalGradient(
-            colors = listOf(
-                glass.cardHighlightTop,
-                glass.cardBorder,
-                glass.cardBorder.copy(alpha = 0.08f)
+        } else {
+            Brush.verticalGradient(
+                colors = listOf(
+                    glass.cardHighlightTop,
+                    glass.cardBorder,
+                    glass.cardBorder.copy(alpha = 0.08f)
+                )
             )
-        )
+        }
     }
-    val bgBrush = if (highlighted && glass.isDark) {
-        Brush.verticalGradient(
-            colors = listOf(
-                Color(0xF0171A2B),
-                glass.cardTop,
-                glass.cardBottom
+    val bgBrush = remember(glass, highlighted) {
+        if (highlighted && glass.isDark) {
+            Brush.verticalGradient(
+                colors = listOf(
+                    glass.ambientPurple.copy(alpha = 0.16f),
+                    glass.cardTop,
+                    glass.cardBottom
+                )
             )
-        )
-    } else {
-        Brush.verticalGradient(
-            colors = listOf(glass.cardTop, glass.cardBottom)
-        )
+        } else {
+            Brush.verticalGradient(
+                colors = listOf(glass.cardTop, glass.cardBottom)
+            )
+        }
     }
 
     val clickableModifier = if (onClick != null) {
@@ -89,6 +97,12 @@ fun GlassCard(
 
     Column(
         modifier = modifier
+            .animateContentSize(
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioNoBouncy,
+                    stiffness = Spring.StiffnessMediumLow
+                )
+            )
             .clip(shape)
             .background(bgBrush)
             .border(1.dp, borderBrush, shape)

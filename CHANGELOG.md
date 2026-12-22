@@ -2,6 +2,17 @@
 
 All notable changes to **AeroFlow** are documented in this file.
 
+## [1.4.0-dev] - 2026-12-22 (Smoothness, Animations & 5 New Themes)
+
+### Added
+- **5 New Curated Themes:** Added `MIDNIGHT_OCEAN`, `CYBERPUNK_NEON`, `OBSIDIAN_ROSE`, `EMERALD_FOREST`, and `SOLAR_DUSK` to `ThemeMode`, wired in `AeroFlowTheme` and selectable with live color swatch dots in `SettingsScreen`.
+- **Floating AMOLED Liquid Glass Pill Nav Bar:** Replaced the static bottom `NavigationBar` in `AeroFlowRoot` with a rounded glass pill bar featuring edge-to-edge `navigationBarsPadding()`, animated active pill tint, and spring-bounce icon scaling.
+- **Smooth Shared-Axis Navigation Transitions:** Added directional `AnimatedContent` slide+fade+scale transitions between all 5 tabs and smooth scale+fade transitions for Fullscreen Live Monitor and Calibration Wizard.
+- **Release Workflow Artifact Upload:** Updated `.github/workflows/release.yml` so every push to `main` both uploads `aeroflow-release-apks` as a workflow artifact and publishes APKs to the `latest` GitHub Release.
+
+### Performance
+- **Memoized Theme & GlassCard Allocations:** Wrapped `colorScheme` and `AeroGlassTokens` in `remember(...)` inside `AeroFlowTheme`, wired `optionalBlurEnabled` through `AeroFlowRoot`, and memoized `RoundedCornerShape` and gradient `Brush` objects in `GlassCard` with spring `animateContentSize()`.
+
 ## [1.3.1-dev] - 2026-12-22 (Cursor Upgrade & Enhanced Tracking Lines)
 
 ### Added

@@ -6,6 +6,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -64,6 +66,7 @@ import com.aeroflow.ui.components.ToggleRow
 import com.aeroflow.ui.components.VendorBatterySurvivalCard
 import com.aeroflow.ui.theme.LocalAeroGlass
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen(
     state: AeroFlowUiState,
@@ -99,16 +102,33 @@ fun SettingsScreen(
             GlassCard {
                 SectionHeader(title = "Appearance", subtitle = "AMOLED-first true black dark mode")
                 Spacer(Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
                     ThemeMode.entries.forEach { mode ->
-                        val label = when (mode) {
-                            ThemeMode.DARK -> "AMOLED Dark"
-                            ThemeMode.LIGHT -> "Light"
-                            ThemeMode.SYSTEM -> "System"
+                        val (label, swatchColor) = when (mode) {
+                            ThemeMode.DARK -> "AMOLED Dark" to Color(0xFF000000)
+                            ThemeMode.LIGHT -> "Light" to Color(0xFFF2F4F8)
+                            ThemeMode.SYSTEM -> "System" to Color(0xFF64748B)
+                            ThemeMode.MIDNIGHT_OCEAN -> "Midnight Ocean" to Color(0xFF38BDF8)
+                            ThemeMode.CYBERPUNK_NEON -> "Cyberpunk Neon" to Color(0xFFEC4899)
+                            ThemeMode.OBSIDIAN_ROSE -> "Obsidian Rose" to Color(0xFFFB7185)
+                            ThemeMode.EMERALD_FOREST -> "Emerald Forest" to Color(0xFF10B981)
+                            ThemeMode.SOLAR_DUSK -> "Solar Dusk" to Color(0xFFF59E0B)
                         }
                         FilterChip(
                             selected = s.themeMode == mode,
                             onClick = { actions.onUpdateSettings { it.copy(themeMode = mode) } },
+                            leadingIcon = {
+                                Box(
+                                    modifier = Modifier
+                                        .size(12.dp)
+                                        .clip(CircleShape)
+                                        .background(swatchColor)
+                                        .border(1.dp, Color(0x66FFFFFF), CircleShape)
+                                )
+                            },
                             label = { Text(label) }
                         )
                     }
