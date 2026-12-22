@@ -156,7 +156,13 @@ data class AppSettings(
     val cursorSensitivity: Float = 1.0f,
     val cursorGlowEnabled: Boolean = true,
     val cursorClickAnimationEnabled: Boolean = true,
-    val customCursorShape: CustomCursorShape = CustomCursorShape.POINTER
+    val customCursorShape: CustomCursorShape = CustomCursorShape.POINTER,
+    val uiThemeId: AeroThemeId = AeroThemeId.AMOLED_GLASS,
+    val cyberTelemetryVariant: CyberTelemetryVariant = CyberTelemetryVariant.DARK_HOLO,
+    val animationIntensity: AnimationIntensity = AnimationIntensity.FULL,
+    val glassQuality: GlassQuality = GlassQuality.PERFORMANCE,
+    val applyThemeToOverlay: Boolean = true,
+    val themeAccentOverrideEnabled: Boolean = false
 )
 
 /**

@@ -1,12 +1,13 @@
 package com.aeroflow.ui
 
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateColor
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.updateTransition
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -22,6 +23,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -29,8 +32,11 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.Gesture
@@ -38,7 +44,6 @@ import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -63,6 +68,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.aeroflow.core.model.AnimationIntensity
 import com.aeroflow.ui.screens.CalibrationWizardScreen
 import com.aeroflow.ui.screens.CustomStudioScreen
 import com.aeroflow.ui.screens.GesturesScreen
@@ -71,7 +77,10 @@ import com.aeroflow.ui.screens.LiveMonitorFullscreenScreen
 import com.aeroflow.ui.screens.ProfilesScreen
 import com.aeroflow.ui.screens.SettingsScreen
 import com.aeroflow.ui.theme.AeroFlowTheme
-import com.aeroflow.ui.theme.LocalAeroGlass
+import com.aeroflow.ui.theme.AeroThemeTokens
+import com.aeroflow.ui.theme.LocalAeroThemeTokens
+import com.aeroflow.ui.theme.NavChromeStyle
+import com.aeroflow.ui.theme.aeroThemeBackdrop
 
 @Composable
 fun AeroFlowRoot(
@@ -82,9 +91,17 @@ fun AeroFlowRoot(
     AeroFlowTheme(
         themeMode = state.settings.themeMode,
         accentColor = state.settings.accentColor,
-        optionalBlurEnabled = state.settings.optionalBlurEnabled
+        optionalBlurEnabled = state.settings.optionalBlurEnabled,
+        uiThemeId = state.settings.uiThemeId,
+        cyberVariant = state.settings.cyberTelemetryVariant,
+        animationIntensity = state.settings.animationIntensity,
+        glassQuality = state.settings.glassQuality,
+        accentOverrideEnabled = state.settings.themeAccentOverrideEnabled
     ) {
-        val glass = LocalAeroGlass.current
+        val tokens = LocalAeroThemeTokens.current
+        val motionScale = tokens.animationIntensity.scaleFactor
+        val isReducedMotion = tokens.animationIntensity == AnimationIntensity.REDUCED
+
         var currentTab by remember { mutableStateOf(AeroFlowTab.HOME) }
         var exportJsonText by remember { mutableStateOf<String?>(null) }
         var showImportDialog by remember { mutableStateOf(false) }
@@ -97,7 +114,6 @@ fun AeroFlowRoot(
             actions.onDismissBanner()
         }
 
-        // Smooth top-level mode switching: Fullscreen Live Monitor / Calibration Wizard / Main Tabs
         val topLevelMode = when {
             state.isLiveMonitorFullscreen -> 1
             state.showCalibrationWizard -> 2
@@ -107,14 +123,19 @@ fun AeroFlowRoot(
         AnimatedContent(
             targetState = topLevelMode,
             transitionSpec = {
-                (fadeIn(tween(220, easing = FastOutSlowInEasing)) +
-                    scaleIn(initialScale = 0.96f, animationSpec = tween(260, easing = FastOutSlowInEasing)))
-                    .togetherWith(
-                        fadeOut(tween(180, easing = FastOutSlowInEasing)) +
-                            scaleOut(targetScale = 0.97f, animationSpec = tween(180, easing = FastOutSlowInEasing))
-                    )
+                if (isReducedMotion) {
+                    fadeIn(tween(0)).togetherWith(fadeOut(tween(0)))
+                } else {
+                    val dur = (240 * motionScale).toInt().coerceAtLeast(120)
+                    (fadeIn(tween(dur, easing = FastOutSlowInEasing)) +
+                        scaleIn(initialScale = 0.96f, animationSpec = tween(dur, easing = FastOutSlowInEasing)))
+                        .togetherWith(
+                            fadeOut(tween((dur * 0.75f).toInt(), easing = FastOutSlowInEasing)) +
+                                scaleOut(targetScale = 0.97f, animationSpec = tween((dur * 0.75f).toInt()))
+                        )
+                }
             },
-            label = "top_level_mode"
+            label = "topLevelModeTransition"
         ) { mode ->
             when (mode) {
                 1 -> LiveMonitorFullscreenScreen(
@@ -126,9 +147,10 @@ fun AeroFlowRoot(
                 2 -> Scaffold(
                     modifier = modifier
                         .fillMaxSize()
+                        .aeroThemeBackdrop(tokens)
                         .statusBarsPadding()
                         .navigationBarsPadding(),
-                    containerColor = glass.background,
+                    containerColor = Color.Transparent,
                     snackbarHost = { SnackbarHost(snackbarHostState) }
                 ) { padding ->
                     CalibrationWizardScreen(
@@ -138,81 +160,118 @@ fun AeroFlowRoot(
                     )
                 }
 
-                else -> Scaffold(
-                    modifier = modifier
-                        .fillMaxSize()
-                        .statusBarsPadding(),
-                    containerColor = glass.background,
-                    snackbarHost = { SnackbarHost(snackbarHostState) },
-                    bottomBar = {
-                        FloatingGlassNavBar(
-                            currentTab = currentTab,
-                            onSelectTab = { currentTab = it }
-                        )
-                    }
-                ) { padding ->
-                    // Buttery-smooth directional shared-axis transition between tabs
-                    AnimatedContent(
-                        targetState = currentTab,
-                        transitionSpec = {
-                            val movingRight = targetState.ordinal > initialState.ordinal
-                            val enterOffset: (Int) -> Int = { full ->
-                                if (movingRight) full / 6 else -full / 6
-                            }
-                            val exitOffset: (Int) -> Int = { full ->
-                                if (movingRight) -full / 8 else full / 8
-                            }
-                            (slideInHorizontally(
-                                animationSpec = tween(260, easing = FastOutSlowInEasing),
-                                initialOffsetX = enterOffset
-                            ) + fadeIn(tween(220, easing = FastOutSlowInEasing)) +
-                                scaleIn(
-                                    initialScale = 0.975f,
-                                    animationSpec = tween(260, easing = FastOutSlowInEasing)
-                                ))
-                                .togetherWith(
-                                    slideOutHorizontally(
-                                        animationSpec = tween(200, easing = FastOutSlowInEasing),
-                                        targetOffsetX = exitOffset
-                                    ) + fadeOut(tween(150, easing = FastOutSlowInEasing)) +
-                                        scaleOut(
-                                            targetScale = 0.985f,
-                                            animationSpec = tween(180, easing = FastOutSlowInEasing)
+                else -> {
+                    val tabContent: @Composable (Modifier) -> Unit = { contentMod ->
+                        // Directional shared-axis transition rendering strictly from lambda targetState
+                        AnimatedContent(
+                            targetState = currentTab,
+                            transitionSpec = {
+                                if (isReducedMotion) {
+                                    fadeIn(tween(0)).togetherWith(fadeOut(tween(0)))
+                                } else {
+                                    val movingRight = targetState.ordinal > initialState.ordinal
+                                    val dur = (250 * motionScale).toInt().coerceAtLeast(120)
+                                    (slideInHorizontally(
+                                        animationSpec = tween(dur, easing = FastOutSlowInEasing),
+                                        initialOffsetX = { full -> if (movingRight) full / 6 else -full / 6 }
+                                    ) + fadeIn(tween(dur, easing = FastOutSlowInEasing)) +
+                                        scaleIn(
+                                            initialScale = 0.975f,
+                                            animationSpec = tween(dur, easing = FastOutSlowInEasing)
+                                        ))
+                                        .togetherWith(
+                                            slideOutHorizontally(
+                                                animationSpec = tween((dur * 0.8f).toInt(), easing = FastOutSlowInEasing),
+                                                targetOffsetX = { full -> if (movingRight) -full / 8 else full / 8 }
+                                            ) + fadeOut(tween((dur * 0.6f).toInt()))
                                         )
+                                }
+                            },
+                            modifier = contentMod,
+                            label = "activeTabTransition"
+                        ) { tab ->
+                            when (tab) {
+                                AeroFlowTab.HOME -> HomeScreen(
+                                    state = state,
+                                    actions = actions,
+                                    onNavigateToProfiles = { currentTab = AeroFlowTab.PROFILES }
                                 )
-                        },
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(padding),
-                        label = "tab_transition"
-                    ) { tab ->
-                        when (tab) {
-                            AeroFlowTab.HOME -> HomeScreen(
-                                state = state,
-                                actions = actions,
-                                onNavigateToProfiles = { currentTab = AeroFlowTab.PROFILES }
+                                AeroFlowTab.GESTURES -> GesturesScreen(
+                                    state = state,
+                                    actions = actions
+                                )
+                                AeroFlowTab.STUDIO -> CustomStudioScreen(
+                                    state = state,
+                                    actions = actions,
+                                    onRequestExport = { exportJsonText = actions.onExportBackupJson() },
+                                    onRequestImport = { showImportDialog = true }
+                                )
+                                AeroFlowTab.PROFILES -> ProfilesScreen(
+                                    state = state,
+                                    actions = actions,
+                                    onRequestExport = { exportJsonText = actions.onExportBackupJson() },
+                                    onRequestImport = { showImportDialog = true }
+                                )
+                                AeroFlowTab.SETTINGS -> SettingsScreen(
+                                    state = state,
+                                    actions = actions,
+                                    onRequestExport = { exportJsonText = actions.onExportBackupJson() },
+                                    onRequestImport = { showImportDialog = true }
+                                )
+                            }
+                        }
+                    }
+
+                    if (tokens.navChromeStyle == NavChromeStyle.LEFT_RAIL) {
+                        // Obsidian Rail: pure black left icon rail + rounded atmospheric viewport
+                        Row(
+                            modifier = modifier
+                                .fillMaxSize()
+                                .background(Color.Black)
+                                .statusBarsPadding()
+                                .navigationBarsPadding()
+                        ) {
+                            ObsidianLeftRail(
+                                currentTab = currentTab,
+                                tokens = tokens,
+                                onSelectTab = { currentTab = it }
                             )
-                            AeroFlowTab.GESTURES -> GesturesScreen(
-                                state = state,
-                                actions = actions
-                            )
-                            AeroFlowTab.STUDIO -> CustomStudioScreen(
-                                state = state,
-                                actions = actions,
-                                onRequestExport = { exportJsonText = actions.onExportBackupJson() },
-                                onRequestImport = { showImportDialog = true }
-                            )
-                            AeroFlowTab.PROFILES -> ProfilesScreen(
-                                state = state,
-                                actions = actions,
-                                onRequestExport = { exportJsonText = actions.onExportBackupJson() },
-                                onRequestImport = { showImportDialog = true }
-                            )
-                            AeroFlowTab.SETTINGS -> SettingsScreen(
-                                state = state,
-                                actions = actions,
-                                onRequestExport = { exportJsonText = actions.onExportBackupJson() },
-                                onRequestImport = { showImportDialog = true }
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxHeight()
+                                    .padding(end = 6.dp, top = 6.dp, bottom = 6.dp)
+                                    .clip(RoundedCornerShape(24.dp))
+                                    .aeroThemeBackdrop(tokens)
+                            ) {
+                                tabContent(Modifier.fillMaxSize())
+                                SnackbarHost(
+                                    hostState = snackbarHostState,
+                                    modifier = Modifier.align(Alignment.BottomCenter)
+                                )
+                            }
+                        }
+                    } else {
+                        Scaffold(
+                            modifier = modifier
+                                .fillMaxSize()
+                                .aeroThemeBackdrop(tokens)
+                                .statusBarsPadding(),
+                            containerColor = Color.Transparent,
+                            snackbarHost = { SnackbarHost(snackbarHostState) },
+                            bottomBar = {
+                                ThemeBottomNavBar(
+                                    currentTab = currentTab,
+                                    tokens = tokens,
+                                    onSelectTab = { currentTab = it },
+                                    onCenterAction = { actions.onToggleQuickTools() }
+                                )
+                            }
+                        ) { padding ->
+                            tabContent(
+                                Modifier
+                                    .fillMaxSize()
+                                    .padding(padding)
                             )
                         }
                     }
@@ -280,118 +339,242 @@ fun AeroFlowRoot(
     }
 }
 
+private fun iconForTab(tab: AeroFlowTab): ImageVector = when (tab) {
+    AeroFlowTab.HOME -> Icons.Rounded.Home
+    AeroFlowTab.GESTURES -> Icons.Rounded.Gesture
+    AeroFlowTab.STUDIO -> Icons.Rounded.AutoFixHigh
+    AeroFlowTab.PROFILES -> Icons.Rounded.Apps
+    AeroFlowTab.SETTINGS -> Icons.Rounded.Settings
+}
+
 /**
- * Floating AMOLED Liquid Glass pill navigation bar with edge-to-edge safe insets,
- * animated pill highlight, and spring-bounce icon scale.
+ * Slim pure-black vertical icon rail for Obsidian Rail with white active pill
+ * and iridescent orb anchored at the bottom.
  */
 @Composable
-private fun FloatingGlassNavBar(
+private fun ObsidianLeftRail(
     currentTab: AeroFlowTab,
+    tokens: AeroThemeTokens,
     onSelectTab: (AeroFlowTab) -> Unit
 ) {
-    val glass = LocalAeroGlass.current
-    val pillShape = RoundedCornerShape(28.dp)
+    val reduced = tokens.animationIntensity == AnimationIntensity.REDUCED
+    Column(
+        modifier = Modifier
+            .width(56.dp)
+            .fillMaxHeight()
+            .background(Color.Black)
+            .padding(vertical = 12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.SpaceBetween
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            AeroFlowTab.entries.forEach { tab ->
+                val selected = currentTab == tab
+                val transition = updateTransition(targetState = selected, label = "railTab_${tab.name}")
+                val scale by transition.animateFloat(
+                    transitionSpec = {
+                        if (reduced) spring(stiffness = 10_000f) else spring(
+                            dampingRatio = Spring.DampingRatioMediumBouncy,
+                            stiffness = Spring.StiffnessMedium
+                        )
+                    },
+                    label = "railScale_${tab.name}"
+                ) { if (it) 1.08f else 0.94f }
+                val bgColor by transition.animateColor(
+                    transitionSpec = { tween(if (reduced) 0 else 180) },
+                    label = "railBg_${tab.name}"
+                ) { if (it) Color.White else Color.Transparent }
+                val fgColor by transition.animateColor(
+                    transitionSpec = { tween(if (reduced) 0 else 180) },
+                    label = "railFg_${tab.name}"
+                ) { if (it) Color.Black else Color(0xFFB5C7CC) }
+
+                Box(
+                    modifier = Modifier
+                        .size(38.dp)
+                        .graphicsLayer {
+                            scaleX = scale
+                            scaleY = scale
+                        }
+                        .clip(CircleShape)
+                        .background(bgColor)
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = { onSelectTab(tab) }
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = iconForTab(tab),
+                        contentDescription = tab.label,
+                        tint = fgColor,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
+        }
+
+        // Subtle iridescent orb at bottom of rail
+        Box(
+            modifier = Modifier
+                .size(22.dp)
+                .clip(CircleShape)
+                .background(
+                    Brush.sweepGradient(
+                        listOf(
+                            Color(0xFFEC4899),
+                            Color(0xFF8B5CF6),
+                            Color(0xFF38BDF8),
+                            Color(0xFF10B981),
+                            Color(0xFFEC4899)
+                        )
+                    )
+                )
+        )
+    }
+}
+
+/**
+ * Theme-aware bottom navigation chrome supporting:
+ * - FLOATING_PILL (Botanical Glass, Tactile Clay, Solar Minimal, AMOLED Glass)
+ * - CENTER_ACTION_PILL (Frosted Bento — highlighted circular `+` action button)
+ * - HUD_HAIRLINE (Cyber Telemetry — sharp monospace hairline bar)
+ * - PAPER_BAR (Bauhaus Paper — warm ink-outlined flat bar)
+ */
+@Composable
+private fun ThemeBottomNavBar(
+    currentTab: AeroFlowTab,
+    tokens: AeroThemeTokens,
+    onSelectTab: (AeroFlowTab) -> Unit,
+    onCenterAction: () -> Unit
+) {
+    val isFloating = tokens.navChromeStyle == NavChromeStyle.FLOATING_PILL ||
+        tokens.navChromeStyle == NavChromeStyle.CENTER_ACTION_PILL
+    val shape = RoundedCornerShape(if (isFloating) tokens.pillCornerDp else 0.dp)
+    val outerPaddingMod = if (isFloating) {
+        Modifier
+            .navigationBarsPadding()
+            .padding(horizontal = 14.dp, vertical = 10.dp)
+    } else {
+        Modifier.navigationBarsPadding()
+    }
 
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .navigationBarsPadding()
-            .padding(horizontal = 14.dp, vertical = 10.dp),
+            .then(outerPaddingMod),
         contentAlignment = Alignment.Center
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(pillShape)
-                .background(
-                    Brush.verticalGradient(
-                        listOf(
-                            glass.floatingBarBackground,
-                            glass.cardBottom.copy(alpha = 0.96f)
-                        )
-                    )
-                )
+                .clip(shape)
+                .background(tokens.navBarBg)
                 .border(
-                    width = 1.dp,
-                    brush = Brush.verticalGradient(
-                        listOf(glass.cardHighlightTop, glass.cardBorder)
-                    ),
-                    shape = pillShape
+                    width = tokens.strokeWidthDp,
+                    color = tokens.navBarBorder,
+                    shape = shape
                 )
                 .padding(horizontal = 6.dp, vertical = 6.dp),
             horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            AeroFlowTab.entries.forEach { tab ->
-                val selected = currentTab == tab
-                val icon: ImageVector = when (tab) {
-                    AeroFlowTab.HOME -> Icons.Rounded.Home
-                    AeroFlowTab.GESTURES -> Icons.Rounded.Gesture
-                    AeroFlowTab.STUDIO -> Icons.Rounded.AutoFixHigh
-                    AeroFlowTab.PROFILES -> Icons.Rounded.Apps
-                    AeroFlowTab.SETTINGS -> Icons.Rounded.Settings
+            if (tokens.navChromeStyle == NavChromeStyle.CENTER_ACTION_PILL) {
+                val tabs = AeroFlowTab.entries
+                tabs.take(2).forEach { tab ->
+                    NavBarTabItem(tab, currentTab == tab, tokens, onSelectTab, Modifier.weight(1f))
                 }
-                val itemScale by animateFloatAsState(
-                    targetValue = if (selected) 1.08f else 0.94f,
-                    animationSpec = spring(
-                        dampingRatio = Spring.DampingRatioMediumBouncy,
-                        stiffness = Spring.StiffnessMedium
-                    ),
-                    label = "nav_scale_${tab.name}"
-                )
-                val pillColor by animateColorAsState(
-                    targetValue = if (selected) {
-                        glass.ambientBlue.copy(alpha = 0.22f)
-                    } else {
-                        Color.Transparent
-                    },
-                    animationSpec = tween(220, easing = FastOutSlowInEasing),
-                    label = "nav_pill_${tab.name}"
-                )
-                val contentColor by animateColorAsState(
-                    targetValue = if (selected) {
-                        MaterialTheme.colorScheme.onSurface
-                    } else {
-                        glass.subtleText
-                    },
-                    animationSpec = tween(180),
-                    label = "nav_fg_${tab.name}"
-                )
-                val interactionSource = remember { MutableInteractionSource() }
-
-                Column(
+                // Highlighted center action button (Frosted Bento)
+                Box(
                     modifier = Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(22.dp))
-                        .background(pillColor)
-                        .clickable(
-                            interactionSource = interactionSource,
-                            indication = null,
-                            onClick = { onSelectTab(tab) }
-                        )
-                        .padding(vertical = 8.dp)
-                        .graphicsLayer {
-                            scaleX = itemScale
-                            scaleY = itemScale
-                        },
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                        .padding(horizontal = 4.dp)
+                        .size(44.dp)
+                        .clip(CircleShape)
+                        .background(tokens.primaryAccent)
+                        .clickable(onClick = onCenterAction),
+                    contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        imageVector = icon,
-                        contentDescription = tab.label,
-                        tint = if (selected) glass.ambientBlue else contentColor,
-                        modifier = Modifier.size(21.dp)
+                        imageVector = Icons.Rounded.Add,
+                        contentDescription = "Quick Tools",
+                        tint = tokens.onAccent,
+                        modifier = Modifier.size(22.dp)
                     )
-                    Text(
-                        text = tab.label,
-                        color = contentColor,
-                        fontSize = 10.sp,
-                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                        maxLines = 1
-                    )
+                }
+                tabs.drop(2).forEach { tab ->
+                    NavBarTabItem(tab, currentTab == tab, tokens, onSelectTab, Modifier.weight(1f))
+                }
+            } else {
+                AeroFlowTab.entries.forEach { tab ->
+                    NavBarTabItem(tab, currentTab == tab, tokens, onSelectTab, Modifier.weight(1f))
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun NavBarTabItem(
+    tab: AeroFlowTab,
+    selected: Boolean,
+    tokens: AeroThemeTokens,
+    onSelectTab: (AeroFlowTab) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val reduced = tokens.animationIntensity == AnimationIntensity.REDUCED
+    val transition = updateTransition(targetState = selected, label = "bottomTab_${tab.name}")
+    val scale by transition.animateFloat(
+        transitionSpec = {
+            if (reduced) spring(stiffness = 10_000f) else spring(
+                dampingRatio = tokens.springDamping,
+                stiffness = tokens.springStiffness
+            )
+        },
+        label = "tabScale_${tab.name}"
+    ) { if (it) 1.06f else 0.94f }
+    val pillColor by transition.animateColor(
+        transitionSpec = { tween(if (reduced) 0 else 200, easing = FastOutSlowInEasing) },
+        label = "tabPillColor_${tab.name}"
+    ) { if (it) tokens.pillActiveBg else Color.Transparent }
+    val fgColor by transition.animateColor(
+        transitionSpec = { tween(if (reduced) 0 else 180) },
+        label = "tabFgColor_${tab.name}"
+    ) { if (it) tokens.pillActiveFg else tokens.subtleText }
+
+    Column(
+        modifier = modifier
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .clip(RoundedCornerShape(tokens.pillCornerDp))
+            .background(pillColor)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = { onSelectTab(tab) }
+            )
+            .padding(vertical = 7.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        Icon(
+            imageVector = iconForTab(tab),
+            contentDescription = tab.label,
+            tint = fgColor,
+            modifier = Modifier.size(20.dp)
+        )
+        Text(
+            text = if (tokens.monoMicroLabels) tab.label.uppercase() else tab.label,
+            color = fgColor,
+            fontSize = 10.sp,
+            fontFamily = tokens.fontFamily,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+            maxLines = 1
+        )
     }
 }

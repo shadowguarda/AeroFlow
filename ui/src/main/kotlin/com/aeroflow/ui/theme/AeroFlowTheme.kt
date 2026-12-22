@@ -118,171 +118,160 @@ fun AeroFlowTheme(
     themeMode: ThemeMode = ThemeMode.DARK,
     accentColor: AccentColor = AccentColor.CYAN,
     optionalBlurEnabled: Boolean = false,
+    uiThemeId: com.aeroflow.core.model.AeroThemeId = com.aeroflow.core.model.AeroThemeId.AMOLED_GLASS,
+    cyberVariant: com.aeroflow.core.model.CyberTelemetryVariant = com.aeroflow.core.model.CyberTelemetryVariant.DARK_HOLO,
+    animationIntensity: com.aeroflow.core.model.AnimationIntensity = com.aeroflow.core.model.AnimationIntensity.FULL,
+    glassQuality: com.aeroflow.core.model.GlassQuality = com.aeroflow.core.model.GlassQuality.PERFORMANCE,
+    accentOverrideEnabled: Boolean = false,
     content: @Composable () -> Unit
 ) {
     val systemDark = isSystemInDarkTheme()
-    val isDark = when (themeMode) {
-        ThemeMode.LIGHT -> false
-        ThemeMode.SYSTEM -> systemDark
-        else -> true
-    }
+    val useSevenTheme = uiThemeId != com.aeroflow.core.model.AeroThemeId.AMOLED_GLASS
 
-    val (colorScheme, glassTokens) = remember(themeMode, accentColor, optionalBlurEnabled, isDark) {
-        val accent = Color(accentColor.hex)
-        val palette = when (themeMode) {
-            ThemeMode.MIDNIGHT_OCEAN -> ThemePalette(
-                bg = Color(0xFF030816),
-                surface = Color(0xFF071127),
-                cardTop = Color(if (optionalBlurEnabled) 0xCC0D1D3B else 0xEC0C1A34),
-                cardBottom = Color(if (optionalBlurEnabled) 0xD6050C1F else 0xEE060D1E),
-                ambientA = Color(0xFF38BDF8),
-                ambientB = Color(0xFF2DD4BF),
-                border = Color(0x2838BDF8),
-                highlight = Color(0x557DD3FC),
-                subtle = Color(0xFF93B4D4)
+    val (resolvedTokens, colorScheme, glassTokens) = remember(
+        themeMode, accentColor, optionalBlurEnabled, systemDark,
+        uiThemeId, cyberVariant, animationIntensity, glassQuality, accentOverrideEnabled
+    ) {
+        val tokens = if (useSevenTheme) {
+            resolveAeroThemeTokens(
+                themeId = uiThemeId,
+                cyberVariant = cyberVariant,
+                accentOverride = accentColor,
+                accentOverrideEnabled = accentOverrideEnabled,
+                animationIntensity = animationIntensity,
+                glassQuality = glassQuality
             )
-            ThemeMode.CYBERPUNK_NEON -> ThemePalette(
-                bg = Color(0xFF04000A),
-                surface = Color(0xFF0D0418),
-                cardTop = Color(if (optionalBlurEnabled) 0xCC1B082D else 0xEC160726),
-                cardBottom = Color(if (optionalBlurEnabled) 0xD60A0214 else 0xEE0B0215),
-                ambientA = Color(0xFFEC4899),
-                ambientB = Color(0xFF22D3EE),
-                border = Color(0x30EC4899),
-                highlight = Color(0x6622D3EE),
-                subtle = Color(0xFFC4A7D7)
+        } else {
+            val isDark = when (themeMode) {
+                ThemeMode.LIGHT -> false
+                ThemeMode.SYSTEM -> systemDark
+                else -> true
+            }
+            val legacyBase = resolveAeroThemeTokens(
+                themeId = if (isDark) com.aeroflow.core.model.AeroThemeId.AMOLED_GLASS else com.aeroflow.core.model.AeroThemeId.BAUHAUS_PAPER,
+                cyberVariant = cyberVariant,
+                accentOverride = accentColor,
+                accentOverrideEnabled = true,
+                animationIntensity = animationIntensity,
+                glassQuality = if (optionalBlurEnabled) com.aeroflow.core.model.GlassQuality.RICH else glassQuality
             )
-            ThemeMode.OBSIDIAN_ROSE -> ThemePalette(
-                bg = Color(0xFF0A0609),
-                surface = Color(0xFF140C12),
-                cardTop = Color(if (optionalBlurEnabled) 0xCC21131D else 0xEC1C1018),
-                cardBottom = Color(if (optionalBlurEnabled) 0xD60E080C else 0xEE0F080C),
-                ambientA = Color(0xFFFB7185),
-                ambientB = Color(0xFFA78BFA),
-                border = Color(0x26FB7185),
-                highlight = Color(0x4DFDA4AF),
-                subtle = Color(0xFFC2ABB6)
-            )
-            ThemeMode.EMERALD_FOREST -> ThemePalette(
-                bg = Color(0xFF040D0A),
-                surface = Color(0xFF081812),
-                cardTop = Color(if (optionalBlurEnabled) 0xCC0D241B else 0xEC0B2018),
-                cardBottom = Color(if (optionalBlurEnabled) 0xD605120D else 0xEE05110C),
-                ambientA = Color(0xFF10B981),
-                ambientB = Color(0xFF34D399),
-                border = Color(0x2610B981),
-                highlight = Color(0x4D6EE7B7),
-                subtle = Color(0xFF9ABFB0)
-            )
-            ThemeMode.SOLAR_DUSK -> ThemePalette(
-                bg = Color(0xFF0D0704),
-                surface = Color(0xFF180E08),
-                cardTop = Color(if (optionalBlurEnabled) 0xCC26160B else 0xEC21130A),
-                cardBottom = Color(if (optionalBlurEnabled) 0xD6120904 else 0xEE120A05),
-                ambientA = Color(0xFFF59E0B),
-                ambientB = Color(0xFFFB923C),
-                border = Color(0x28F59E0B),
-                highlight = Color(0x4DFCD34D),
-                subtle = Color(0xFFC7B29B)
-            )
-            else -> ThemePalette(
-                bg = Color(0xFF000000),
-                surface = Color(0xFF06070C),
-                cardTop = Color(if (optionalBlurEnabled) 0xCC151826 else 0xEC131520),
-                cardBottom = Color(if (optionalBlurEnabled) 0xD6080910 else 0xEE08090F),
-                ambientA = Color(0xFF8B5CF6),
-                ambientB = Color(0xFF38BDF8),
-                border = Color(0x20FFFFFF),
-                highlight = Color(0x4DFFFFFF),
-                subtle = Color(0xFFA2ABC0)
-            )
+            when (themeMode) {
+                ThemeMode.MIDNIGHT_OCEAN -> legacyBase.copy(
+                    isDark = true,
+                    background = Color(0xFF030816),
+                    surface = Color(0xFF071127),
+                    cardTop = Color(0xEC0C1A34),
+                    cardBottom = Color(0xEE060D1E),
+                    primaryAccent = Color(0xFF38BDF8),
+                    secondaryAccent = Color(0xFF2DD4BF)
+                )
+                ThemeMode.CYBERPUNK_NEON -> legacyBase.copy(
+                    isDark = true,
+                    background = Color(0xFF04000A),
+                    surface = Color(0xFF0D0418),
+                    cardTop = Color(0xEC160726),
+                    cardBottom = Color(0xEE0B0215),
+                    primaryAccent = Color(0xFFEC4899),
+                    secondaryAccent = Color(0xFF22D3EE)
+                )
+                ThemeMode.OBSIDIAN_ROSE -> legacyBase.copy(
+                    isDark = true,
+                    background = Color(0xFF0A0609),
+                    surface = Color(0xFF140C12),
+                    cardTop = Color(0xEC1C1018),
+                    cardBottom = Color(0xEE0F080C),
+                    primaryAccent = Color(0xFFFB7185),
+                    secondaryAccent = Color(0xFFA78BFA)
+                )
+                ThemeMode.EMERALD_FOREST -> legacyBase.copy(
+                    isDark = true,
+                    background = Color(0xFF040D0A),
+                    surface = Color(0xFF081812),
+                    cardTop = Color(0xEC0B2018),
+                    cardBottom = Color(0xEE05110C),
+                    primaryAccent = Color(0xFF10B981),
+                    secondaryAccent = Color(0xFF34D399)
+                )
+                ThemeMode.SOLAR_DUSK -> legacyBase.copy(
+                    isDark = true,
+                    background = Color(0xFF0D0704),
+                    surface = Color(0xFF180E08),
+                    cardTop = Color(0xEC21130A),
+                    cardBottom = Color(0xEE120A05),
+                    primaryAccent = Color(0xFFF59E0B),
+                    secondaryAccent = Color(0xFFFB923C)
+                )
+                else -> legacyBase
+            }
         }
 
-        val scheme = if (isDark) {
+        val scheme = if (tokens.isDark) {
             darkColorScheme(
-                primary = accent,
-                onPrimary = Color(0xFF001419),
-                primaryContainer = accent.copy(alpha = 0.22f),
-                onPrimaryContainer = Color.White,
-                secondary = palette.ambientA,
-                onSecondary = Color.White,
-                tertiary = palette.ambientB,
-                onTertiary = Color(0xFF001419),
-                background = palette.bg,
-                onBackground = Color(0xFFF7F7FA),
-                surface = palette.surface,
-                onSurface = Color(0xFFF7F7FA),
-                surfaceVariant = palette.cardTop,
-                onSurfaceVariant = palette.subtle,
-                outline = palette.border,
-                error = Color(0xFFF43F5E),
+                primary = tokens.primaryAccent,
+                onPrimary = tokens.onAccent,
+                primaryContainer = tokens.primaryAccent.copy(alpha = 0.22f),
+                onPrimaryContainer = tokens.onSurface,
+                secondary = tokens.secondaryAccent,
+                onSecondary = tokens.onAccent,
+                tertiary = tokens.primaryAccent,
+                onTertiary = tokens.onAccent,
+                background = tokens.background,
+                onBackground = tokens.onBackground,
+                surface = tokens.surface,
+                onSurface = tokens.onSurface,
+                surfaceVariant = tokens.cardTop,
+                onSurfaceVariant = tokens.subtleText,
+                outline = tokens.cardBorder,
+                error = tokens.danger,
                 onError = Color.White
             )
         } else {
             lightColorScheme(
-                primary = accent,
-                onPrimary = Color.White,
-                primaryContainer = accent.copy(alpha = 0.14f),
-                onPrimaryContainer = Color(0xFF0B1220),
-                secondary = Color(0xFF7C3AED),
+                primary = tokens.primaryAccent,
+                onPrimary = tokens.onAccent,
+                primaryContainer = tokens.primaryAccent.copy(alpha = 0.14f),
+                onPrimaryContainer = tokens.onSurface,
+                secondary = tokens.secondaryAccent,
                 onSecondary = Color.White,
-                tertiary = Color(0xFF0284C7),
+                tertiary = tokens.primaryAccent,
                 onTertiary = Color.White,
-                background = Color(0xFFF2F4F8),
-                onBackground = Color(0xFF0F172A),
-                surface = Color(0xFFFFFFFF),
-                onSurface = Color(0xFF0F172A),
-                surfaceVariant = Color(0xFFE7ECF3),
-                onSurfaceVariant = Color(0xFF334155),
-                outline = Color(0x1F0F172A),
-                error = Color(0xFFE11D48),
+                background = tokens.background,
+                onBackground = tokens.onBackground,
+                surface = tokens.surface,
+                onSurface = tokens.onSurface,
+                surfaceVariant = tokens.cardTop,
+                onSurfaceVariant = tokens.subtleText,
+                outline = tokens.cardBorder,
+                error = tokens.danger,
                 onError = Color.White
             )
         }
 
-        val tokens = if (isDark) {
-            AeroGlassTokens(
-                isDark = true,
-                background = palette.bg,
-                cardTop = palette.cardTop,
-                cardBottom = palette.cardBottom,
-                cardBorder = palette.border,
-                cardHighlightTop = palette.highlight,
-                accentBorder = palette.ambientB.copy(alpha = 0.62f),
-                ambientPurple = palette.ambientA,
-                ambientBlue = palette.ambientB,
-                subtleText = palette.subtle,
-                pillBackground = Color(0x1AFFFFFF),
-                floatingBarBackground = palette.surface.copy(alpha = 0.92f),
-                optionalBlurEnabled = optionalBlurEnabled,
-                success = Color(0xFF10B981),
-                warning = Color(0xFFF59E0B),
-                danger = Color(0xFFF43F5E)
-            )
-        } else {
-            AeroGlassTokens(
-                isDark = false,
-                background = Color(0xFFF2F4F8),
-                cardTop = Color(if (optionalBlurEnabled) 0xE6FFFFFF else 0xF7FFFFFF),
-                cardBottom = Color(if (optionalBlurEnabled) 0xDDF2F6FC else 0xECF4F7FC),
-                cardBorder = Color(0x1A0F172A),
-                cardHighlightTop = Color(0x88FFFFFF),
-                accentBorder = Color(0xFF7C3AED).copy(alpha = 0.45f),
-                ambientPurple = Color(0xFF7C3AED),
-                ambientBlue = Color(0xFF0284C7),
-                subtleText = Color(0xFF475569),
-                pillBackground = Color(0x100F172A),
-                floatingBarBackground = Color(0xEBFFFFFF),
-                optionalBlurEnabled = optionalBlurEnabled,
-                success = Color(0xFF059669),
-                warning = Color(0xFFD97706),
-                danger = Color(0xFFE11D48)
-            )
-        }
-        scheme to tokens
+        val glass = AeroGlassTokens(
+            isDark = tokens.isDark,
+            background = tokens.background,
+            cardTop = tokens.cardTop,
+            cardBottom = tokens.cardBottom,
+            cardBorder = tokens.cardBorder,
+            cardHighlightTop = tokens.cardHighlightTop,
+            accentBorder = tokens.primaryAccent.copy(alpha = if (tokens.isDark) 0.65f else 0.45f),
+            ambientPurple = tokens.secondaryAccent,
+            ambientBlue = tokens.primaryAccent,
+            subtleText = tokens.subtleText,
+            pillBackground = tokens.pillBackground,
+            floatingBarBackground = tokens.navBarBg,
+            optionalBlurEnabled = optionalBlurEnabled || glassQuality == com.aeroflow.core.model.GlassQuality.RICH,
+            success = tokens.success,
+            warning = tokens.warning,
+            danger = tokens.danger
+        )
+        Triple(tokens, scheme, glass)
     }
 
-    CompositionLocalProvider(LocalAeroGlass provides glassTokens) {
+    CompositionLocalProvider(
+        LocalAeroGlass provides glassTokens,
+        LocalAeroThemeTokens provides resolvedTokens
+    ) {
         MaterialTheme(
             colorScheme = colorScheme,
             typography = AeroTypography,

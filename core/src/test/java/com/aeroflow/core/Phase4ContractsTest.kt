@@ -220,4 +220,25 @@ class Phase4ContractsTest {
             assertEquals(shape, json.decodeFromString<com.aeroflow.core.model.CustomCursorShape>(shapeJson))
         }
     }
+
+    @Test
+    fun sevenThemeSystemRoundTripsJson() {
+        com.aeroflow.core.model.AeroThemeId.entries.forEach { themeId ->
+            val s = AppSettings(
+                uiThemeId = themeId,
+                cyberTelemetryVariant = com.aeroflow.core.model.CyberTelemetryVariant.COBALT_GRID,
+                animationIntensity = com.aeroflow.core.model.AnimationIntensity.BALANCED,
+                glassQuality = com.aeroflow.core.model.GlassQuality.RICH,
+                applyThemeToOverlay = true,
+                themeAccentOverrideEnabled = true
+            )
+            val decoded = json.decodeFromString<AppSettings>(json.encodeToString(s))
+            assertEquals(themeId, decoded.uiThemeId)
+            assertEquals(com.aeroflow.core.model.CyberTelemetryVariant.COBALT_GRID, decoded.cyberTelemetryVariant)
+            assertEquals(com.aeroflow.core.model.AnimationIntensity.BALANCED, decoded.animationIntensity)
+            assertEquals(com.aeroflow.core.model.GlassQuality.RICH, decoded.glassQuality)
+            assertTrue(decoded.applyThemeToOverlay)
+            assertTrue(decoded.themeAccentOverrideEnabled)
+        }
+    }
 }

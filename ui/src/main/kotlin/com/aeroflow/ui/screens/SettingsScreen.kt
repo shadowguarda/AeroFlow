@@ -97,8 +97,16 @@ fun SettingsScreen(
             )
         }
 
+        // UI Theme Studio (7 Reference Themes + AMOLED Fallback)
+        item(key = "ui_theme_studio") {
+            com.aeroflow.ui.components.ThemeStudioCard(
+                settings = s,
+                onUpdateSettings = actions::onUpdateSettings
+            )
+        }
+
         // Theme & Accent
-        item {
+        item(key = "appearance_legacy") {
             GlassCard {
                 SectionHeader(title = "Appearance", subtitle = "AMOLED-first true black dark mode")
                 Spacer(Modifier.height(8.dp))

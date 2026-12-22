@@ -2,6 +2,14 @@
 
 All notable changes to **AeroFlow** are documented in this file.
 
+## [1.5.0-dev] - 2026-12-22 (7-Theme UI Design System & Theme Studio)
+
+### Added
+- **Live-Switchable 7-Theme Design System (`AeroThemeEngine.kt`):** Implemented all 7 reference UI themes — **Botanical Glass**, **Cyber Telemetry** (with **Dark Holo**, **White Blueprint**, and **Cobalt Grid** sub-modes), **Obsidian Rail** (slim pure-black left icon rail with white active pill & bottom iridescent orb), **Tactile Clay**, **Solar Minimal** (warm sand-cream & sunset-orange radial glow orb), **Frosted Bento** (floating pill bar with circular center `+` action button), and **Bauhaus Paper** (warm off-white paper & ink-black hairlines) — plus the existing **AMOLED Glass** default fallback.
+- **UI Theme Studio (`ThemeStudioCard.kt`):** Added a 2-column live mini-preview gallery in **Settings → Appearance → UI Theme Studio** with Cyber Telemetry variant switcher, **Animation Intensity** (`Full` / `Balanced` / `Reduced`), **Glass Quality** (`Rich` / `Performance`), **Accent Override**, and **Apply Theme to Floating Overlay** toggles persisted in DataStore.
+- **Flagship Compose Animations & Budget-GPU Performance:** Applied `chrisbanes/skills` (`compose-animations`, `compose-performance`) — `updateTransition` synchronized nav animations, deferred `graphicsLayer` reads, lightweight `drawBehind` backdrops & HUD corner ticks (zero stacked blurs), and reduced-motion compliance.
+- **Tests:** Added `sevenThemeSystemRoundTripsJson` in `Phase4ContractsTest`.
+
 ## [1.4.1-dev] - 2026-12-22 (Remove Auto-Pause)
 
 ### Removed
