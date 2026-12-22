@@ -103,7 +103,7 @@ class SleepAwayGuardTest {
     }
 
     @Test
-    fun `engine wires sleepGuardState and resumeFromSleepGuard`() {
+    fun `engine never auto-pauses when auto-pause feature is removed`() {
         val engine = AeroFlowGestureEngine()
         engine.updateSettings(AppSettings(sleepGuardEnabled = true, awayTimeoutMs = 3000L))
 
@@ -111,13 +111,9 @@ class SleepAwayGuardTest {
         val emptyFrame2 = TrackingFrame(mode = TrackingMode.HAND, timestampMs = 4000L)
 
         engine.processTrackingFrame(emptyFrame1)
-        assertEquals(SleepGuardState.AWAY, engine.sleepGuardState.value)
+        assertEquals(SleepGuardState.AWAKE, engine.sleepGuardState.value)
 
         engine.processTrackingFrame(emptyFrame2)
-        assertEquals(SleepGuardState.AUTO_PAUSED, engine.sleepGuardState.value)
-        assertNotNull(engine.lastMisfireReason.value)
-
-        engine.resumeFromSleepGuard(4500L)
         assertEquals(SleepGuardState.AWAKE, engine.sleepGuardState.value)
 
         engine.clearReplayBuffer()

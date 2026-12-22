@@ -670,31 +670,6 @@ fun SettingsScreen(
             }
         }
 
-        // Phase 4: Sleep & Away Auto-Pause Guard
-        item(key = "phase4_sleep_guard") {
-            val currentSettings = state.settings
-            GlassCard {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    SectionHeader(title = "Sleep & Away Guard")
-                    ToggleRow(
-                        title = "Auto-Pause on Closed Eyes / Away",
-                        subtitle = "Uses eye-closure blendshapes & away timer to pause tracking",
-                        checked = currentSettings.sleepGuardEnabled,
-                        onCheckedChange = actions::onToggleSleepGuard
-                    )
-                    LabeledSliderRow(
-                        title = "Eyes-Closed Timeout",
-                        valueText = "${currentSettings.sleepEyesClosedTimeoutMs / 1000}s",
-                        value = (currentSettings.sleepEyesClosedTimeoutMs / 1000f),
-                        valueRange = 4f..15f,
-                        onValueChange = { raw ->
-                            actions.onSetSleepTimeoutMs(raw.toLong().coerceIn(4L, 15L) * 1000L)
-                        }
-                    )
-                }
-            }
-        }
-
         // Phase 4: 3-Second RAM-only Landmark Replay Debugger
         item(key = "phase4_replay_debugger") {
             ReplayDebuggerCard(

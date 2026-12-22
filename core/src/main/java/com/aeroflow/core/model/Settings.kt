@@ -139,7 +139,7 @@ data class AppSettings(
     val liveMonitorOverlayConfig: OverlayLayerConfig = OverlayLayerConfig(),
     val cursorSkin: CursorSkin = CursorSkin.NEON_RING,
     val optionalBlurEnabled: Boolean = false,
-    val sleepGuardEnabled: Boolean = true,
+    val sleepGuardEnabled: Boolean = false,
     val sleepEyesClosedTimeoutMs: Long = 6000L,
     val awayTimeoutMs: Long = 5000L,
     val autoHideCursorEnabled: Boolean = true,

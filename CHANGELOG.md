@@ -2,6 +2,11 @@
 
 All notable changes to **AeroFlow** are documented in this file.
 
+## [1.4.1-dev] - 2026-12-22 (Remove Auto-Pause)
+
+### Removed
+- **Sleep & Away Auto-Pause:** Disabled and removed the auto-pause gate from `AeroFlowGestureEngine`, defaulted `AppSettings.sleepGuardEnabled` to `false` (preserving DataStore/JSON backward compatibility), and removed the Sleep Guard UI card/badge from `SettingsScreen` and `HomeScreen`.
+
 ## [1.4.0-dev] - 2026-12-22 (Smoothness, Animations & 5 New Themes)
 
 ### Added

@@ -193,34 +193,9 @@ class AeroFlowGestureEngine(
         intentClutchGate.mode = currentSettings.intentClutchMode
         faceExpressionClassifier.blinkMinRefractoryMs = currentSettings.blinkMinRefractoryMs
         cooldownPolicy.baseCooldownMs = currentSettings.globalCooldownMs
-        sleepAwayGuard.enabled = currentSettings.sleepGuardEnabled
-        sleepAwayGuard.eyesClosedTimeoutMs = currentSettings.sleepEyesClosedTimeoutMs
-        sleepAwayGuard.awayTimeoutMs = currentSettings.awayTimeoutMs
-
-        val userPresent = frame.handFrame != null ||
-            frame.headPose != null ||
-            frame.blendshapes != null ||
-            frame.poseFrame != null
-        val guardState = sleepAwayGuard.update(
-            blendshapes = frame.blendshapes,
-            facePresent = userPresent,
-            timestampMs = frame.timestampMs
-        )
-        _sleepGuardState.value = guardState
-        if (guardState == SleepGuardState.AUTO_PAUSED) {
-            val reason = sleepAwayGuard.pauseReason ?: "Auto-paused"
-            replayBuffer.record(
-                LandmarkReplayFrame(
-                    timestampMs = frame.timestampMs,
-                    landmarks = frame.handFrame?.landmarks ?: emptyList(),
-                    confidence = _signalQualityScore.value,
-                    stateLabel = guardState.name,
-                    misfireReason = reason
-                )
-            )
-            _lastMisfireReason.value = replayBuffer.latestMisfire()?.misfireReason
-            return
-        }
+        // Auto-pause feature removed: keep tracking continuously active.
+        sleepAwayGuard.enabled = false
+        _sleepGuardState.value = SleepGuardState.AWAKE
 
         when (frame.mode) {
             TrackingMode.HAND -> {
@@ -587,9 +562,8 @@ class AeroFlowGestureEngine(
             .coerceIn(0.25f, settings.minConfidenceThreshold - 0.05f)
         hysteresisGate.cooldownMs = settings.globalCooldownMs
         dynamicMotionClassifier.holdStillDurationMs = 650L
-        sleepAwayGuard.enabled = settings.sleepGuardEnabled
-        sleepAwayGuard.eyesClosedTimeoutMs = settings.sleepEyesClosedTimeoutMs
-        sleepAwayGuard.awayTimeoutMs = settings.awayTimeoutMs
+        sleepAwayGuard.enabled = false
+        _sleepGuardState.value = SleepGuardState.AWAKE
     }
 
     override fun updateCustomGestures(definitions: List<CustomGestureDefinition>) {

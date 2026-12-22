@@ -71,7 +71,6 @@ import com.aeroflow.ui.components.LiveSkeletonCanvas
 import com.aeroflow.ui.components.MetricBadge
 import com.aeroflow.ui.components.NowPlayingMiniBar
 import com.aeroflow.ui.components.SectionHeader
-import com.aeroflow.ui.components.SleepGuardResumeBadge
 import com.aeroflow.ui.components.StatusPill
 import com.aeroflow.ui.components.ToggleRow
 import com.aeroflow.ui.theme.LocalAeroGlass
@@ -152,14 +151,6 @@ fun HomeScreen(
                     onClick = onNavigateToProfiles
                 )
             }
-        }
-
-        // Phase 4: Sleep & Away Guard Resume Badge
-        item(key = "sleep_guard_badge") {
-            SleepGuardResumeBadge(
-                state = state.sleepGuardState,
-                onResume = actions::onResumeFromSleepGuard
-            )
         }
 
         // Phase 4: Now Playing Mini Bar with accurate ±seek

@@ -76,7 +76,7 @@ class Phase4ContractsTest {
         val defaults = AppSettings()
         assertEquals(CursorSkin.NEON_RING, defaults.cursorSkin)
         assertFalse(defaults.optionalBlurEnabled)
-        assertTrue(defaults.sleepGuardEnabled)
+        assertFalse(defaults.sleepGuardEnabled)
         assertEquals(6000L, defaults.sleepEyesClosedTimeoutMs)
         assertEquals(5000L, defaults.awayTimeoutMs)
         assertTrue(defaults.autoHideCursorEnabled)
