@@ -10,18 +10,23 @@ import android.util.TypedValue
 import android.view.View
 import android.view.animation.DecelerateInterpolator
 import com.aeroflow.core.model.CursorSkin
+import com.aeroflow.core.model.CustomCursorShape
 
 enum class CursorStyle {
     DOT,
     RING,
     CROSSHAIR,
-    NEON;
+    NEON,
+    ARROW,
+    CUSTOM;
 
     fun toCursorSkin(): CursorSkin = when (this) {
         NEON -> CursorSkin.NEON_RING
         DOT -> CursorSkin.MINIMAL_DOT
         CROSSHAIR -> CursorSkin.PRECISION_CROSSHAIR
         RING -> CursorSkin.GLASS_POINTER
+        ARROW -> CursorSkin.CLASSIC_ARROW
+        CUSTOM -> CursorSkin.CUSTOM
     }
 
     companion object {
@@ -30,6 +35,8 @@ enum class CursorStyle {
             CursorSkin.MINIMAL_DOT -> DOT
             CursorSkin.PRECISION_CROSSHAIR -> CROSSHAIR
             CursorSkin.GLASS_POINTER -> RING
+            CursorSkin.CLASSIC_ARROW -> ARROW
+            CursorSkin.CUSTOM -> CUSTOM
         }
     }
 }
@@ -90,9 +97,33 @@ class AirMouseCursorView(context: Context) : View(context) {
         }
 
     var trailEnabled: Boolean = true
+    var glowEnabled: Boolean = true
+        set(value) {
+            field = value
+            invalidate()
+        }
+    var clickAnimationEnabled: Boolean = true
+    var customShape: CustomCursorShape = CustomCursorShape.POINTER
+        set(value) {
+            field = value
+            invalidate()
+        }
     var trailBuffer: TrailRingBuffer? = null
     private var viewScreenOriginX: Float = 0f
     private var viewScreenOriginY: Float = 0f
+
+    private val cursorPath = android.graphics.Path()
+    private val arrowOutlinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeJoin = Paint.Join.ROUND
+        strokeCap = Paint.Cap.ROUND
+        color = Color.parseColor("#EE050608")
+        strokeWidth = dpToPx(2.2f)
+    }
+    private val arrowFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        color = Color.WHITE
+    }
 
     private var isPinching: Boolean = false
     private var isDragging: Boolean = false
@@ -228,6 +259,7 @@ class AirMouseCursorView(context: Context) : View(context) {
     }
 
     fun triggerPinchPulse() {
+        if (!clickAnimationEnabled) return
         pulseAnimator?.cancel()
         pulseAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
             duration = 260L
@@ -272,7 +304,7 @@ class AirMouseCursorView(context: Context) : View(context) {
         }
 
         // Click ripple burst ring
-        if (pulseProgress > 0f && pulseProgress < 1f) {
+        if (clickAnimationEnabled && pulseProgress > 0f && pulseProgress < 1f) {
             val pulseRadius = baseRadius * (1.0f + pulseProgress * 1.25f)
             outerHaloPaint.alpha = ((1f - pulseProgress) * 215f).toInt().coerceIn(0, 255)
             canvas.drawCircle(cx, cy, pulseRadius, outerHaloPaint)
@@ -303,22 +335,113 @@ class AirMouseCursorView(context: Context) : View(context) {
             }
             CursorSkin.NEON_RING -> {
                 val ringRadius = radius * 0.78f
-                neonGlowPaint.strokeWidth = stroke55Px
-                neonGlowPaint.alpha = if (isPinching || isDragging) 85 else 52
-                canvas.drawCircle(cx, cy, ringRadius, neonGlowPaint)
+                if (glowEnabled) {
+                    neonGlowPaint.strokeWidth = stroke55Px
+                    neonGlowPaint.alpha = if (isPinching || isDragging) 85 else 52
+                    canvas.drawCircle(cx, cy, ringRadius, neonGlowPaint)
 
-                neonGlowPaint.strokeWidth = stroke32Px
-                neonGlowPaint.alpha = if (isPinching || isDragging) 145 else 98
-                canvas.drawCircle(cx, cy, ringRadius, neonGlowPaint)
+                    neonGlowPaint.strokeWidth = stroke32Px
+                    neonGlowPaint.alpha = if (isPinching || isDragging) 145 else 98
+                    canvas.drawCircle(cx, cy, ringRadius, neonGlowPaint)
+                }
 
                 neonGlowPaint.strokeWidth = stroke18Px
                 neonGlowPaint.alpha = 240
                 canvas.drawCircle(cx, cy, ringRadius, neonGlowPaint)
 
-                neonCorePaint.alpha = if (isPinching || isDragging) 120 else 72
-                canvas.drawCircle(cx, cy, dot54Px, neonCorePaint)
+                if (glowEnabled) {
+                    neonCorePaint.alpha = if (isPinching || isDragging) 120 else 72
+                    canvas.drawCircle(cx, cy, dot54Px, neonCorePaint)
+                }
                 neonCorePaint.alpha = 255
                 canvas.drawCircle(cx, cy, dot29Px, neonCorePaint)
+            }
+            CursorSkin.CLASSIC_ARROW -> {
+                // Desktop mouse arrow pointer with exact click hotspot at (cx, cy)
+                val s = radius * 1.45f
+                cursorPath.reset()
+                cursorPath.moveTo(cx, cy)
+                cursorPath.lineTo(cx, cy + s * 0.98f)
+                cursorPath.lineTo(cx + s * 0.25f, cy + s * 0.74f)
+                cursorPath.lineTo(cx + s * 0.44f, cy + s * 1.12f)
+                cursorPath.lineTo(cx + s * 0.60f, cy + s * 1.04f)
+                cursorPath.lineTo(cx + s * 0.41f, cy + s * 0.66f)
+                cursorPath.lineTo(cx + s * 0.74f, cy + s * 0.66f)
+                cursorPath.close()
+
+                if (glowEnabled) {
+                    neonGlowPaint.strokeWidth = stroke32Px
+                    neonGlowPaint.alpha = if (isPinching || isDragging) 130 else 68
+                    canvas.drawPath(cursorPath, neonGlowPaint)
+                }
+                arrowFillPaint.color = if (isDragging) DRAG_EMERALD else accentColor
+                canvas.drawPath(cursorPath, arrowFillPaint)
+                canvas.drawPath(cursorPath, arrowOutlinePaint)
+            }
+            CursorSkin.CUSTOM -> {
+                val r = radius * 0.92f
+                when (customShape) {
+                    CustomCursorShape.POINTER -> {
+                        val s = radius * 1.38f
+                        cursorPath.reset()
+                        cursorPath.moveTo(cx, cy)
+                        cursorPath.lineTo(cx + s * 0.22f, cy + s * 0.95f)
+                        cursorPath.lineTo(cx + s * 0.44f, cy + s * 0.56f)
+                        cursorPath.lineTo(cx + s * 0.88f, cy + s * 0.46f)
+                        cursorPath.close()
+                        if (glowEnabled) {
+                            neonGlowPaint.strokeWidth = stroke32Px
+                            neonGlowPaint.alpha = 85
+                            canvas.drawPath(cursorPath, neonGlowPaint)
+                        }
+                        canvas.drawPath(cursorPath, fillPaint)
+                        canvas.drawPath(cursorPath, arrowOutlinePaint)
+                    }
+                    CustomCursorShape.DIAMOND -> {
+                        cursorPath.reset()
+                        cursorPath.moveTo(cx, cy - r)
+                        cursorPath.lineTo(cx + r * 0.82f, cy)
+                        cursorPath.lineTo(cx, cy + r)
+                        cursorPath.lineTo(cx - r * 0.82f, cy)
+                        cursorPath.close()
+                        if (glowEnabled) {
+                            neonGlowPaint.strokeWidth = stroke32Px
+                            neonGlowPaint.alpha = 78
+                            canvas.drawPath(cursorPath, neonGlowPaint)
+                        }
+                        canvas.drawPath(cursorPath, fillPaint)
+                        canvas.drawPath(cursorPath, whiteRimPaint)
+                    }
+                    CustomCursorShape.RING_DOT -> {
+                        if (glowEnabled) {
+                            neonGlowPaint.strokeWidth = stroke32Px
+                            neonGlowPaint.alpha = 75
+                            canvas.drawCircle(cx, cy, r * 0.85f, neonGlowPaint)
+                        }
+                        canvas.drawCircle(cx, cy, r * 0.85f, strokePaint)
+                        canvas.drawCircle(cx, cy, dot29Px, fillPaint)
+                    }
+                    CustomCursorShape.CROSS_CIRCLE -> {
+                        canvas.drawCircle(cx, cy, r * 0.72f, strokePaint)
+                        canvas.drawLine(cx - r, cy, cx + r, cy, strokePaint)
+                        canvas.drawLine(cx, cy - r, cx, cy + r, strokePaint)
+                        canvas.drawCircle(cx, cy, dot20Px, fillPaint)
+                    }
+                    CustomCursorShape.TRIANGLE -> {
+                        cursorPath.reset()
+                        cursorPath.moveTo(cx, cy - r * 0.95f)
+                        cursorPath.lineTo(cx + r * 0.88f, cy + r * 0.75f)
+                        cursorPath.lineTo(cx - r * 0.88f, cy + r * 0.75f)
+                        cursorPath.close()
+                        if (glowEnabled) {
+                            neonGlowPaint.strokeWidth = stroke32Px
+                            neonGlowPaint.alpha = 78
+                            canvas.drawPath(cursorPath, neonGlowPaint)
+                        }
+                        canvas.drawPath(cursorPath, fillPaint)
+                        canvas.drawPath(cursorPath, whiteRimPaint)
+                    }
+                }
             }
         }
 

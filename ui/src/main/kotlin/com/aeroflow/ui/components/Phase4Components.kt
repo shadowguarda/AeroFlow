@@ -417,6 +417,8 @@ fun CursorSkinPicker(
                 CursorSkin.MINIMAL_DOT -> "Dot"
                 CursorSkin.PRECISION_CROSSHAIR -> "Cross"
                 CursorSkin.GLASS_POINTER -> "Glass"
+                CursorSkin.CLASSIC_ARROW -> "Arrow"
+                CursorSkin.CUSTOM -> "Custom"
             }
             Column(
                 modifier = Modifier
@@ -454,6 +456,14 @@ fun CursorSkinPicker(
                         CursorSkin.GLASS_POINTER -> {
                             drawCircle(color = Color(0x44FFFFFF), radius = r, center = c)
                             drawCircle(color = Color(0xCCFFFFFF), radius = r, center = c, style = Stroke(width = 2.5f))
+                        }
+                        CursorSkin.CLASSIC_ARROW -> {
+                            drawLine(Color.White, Offset(c.x - r * 0.6f, c.y - r * 0.7f), Offset(c.x - r * 0.6f, c.y + r * 0.7f), strokeWidth = 3f)
+                            drawLine(Color.White, Offset(c.x - r * 0.6f, c.y - r * 0.7f), Offset(c.x + r * 0.7f, c.y + r * 0.1f), strokeWidth = 3f)
+                        }
+                        CursorSkin.CUSTOM -> {
+                            drawCircle(color = PurpleAccent, radius = r * 0.85f, center = c, style = Stroke(width = 3f))
+                            drawCircle(color = BlueAccent, radius = r * 0.35f, center = c)
                         }
                     }
                 }

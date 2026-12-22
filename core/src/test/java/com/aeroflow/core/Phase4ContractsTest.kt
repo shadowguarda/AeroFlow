@@ -186,4 +186,38 @@ class Phase4ContractsTest {
             json.decodeFromString<AppSettings>(json.encodeToString(settings))
         )
     }
+
+    @Test
+    fun cursorCustomizationFieldsRoundTripJson() {
+        val custom = AppSettings(
+            cursorSkin = CursorSkin.CLASSIC_ARROW,
+            customCursorShape = com.aeroflow.core.model.CustomCursorShape.DIAMOND,
+            cursorSizeDp = 32f,
+            cursorColorHex = 0xFF8B5CF6L,
+            cursorOpacity = 0.85f,
+            cursorSpeed = 1.6f,
+            cursorSensitivity = 1.25f,
+            cursorGlowEnabled = false,
+            cursorClickAnimationEnabled = true,
+            cursorTrailEnabled = true,
+            autoHideCursorTimeoutMs = 7000L
+        )
+        val encoded = json.encodeToString(custom)
+        val decoded = json.decodeFromString<AppSettings>(encoded)
+        assertEquals(CursorSkin.CLASSIC_ARROW, decoded.cursorSkin)
+        assertEquals(com.aeroflow.core.model.CustomCursorShape.DIAMOND, decoded.customCursorShape)
+        assertEquals(32f, decoded.cursorSizeDp, 0.001f)
+        assertEquals(0xFF8B5CF6L, decoded.cursorColorHex)
+        assertEquals(0.85f, decoded.cursorOpacity, 0.001f)
+        assertEquals(1.6f, decoded.cursorSpeed, 0.001f)
+        assertEquals(1.25f, decoded.cursorSensitivity, 0.001f)
+        assertEquals(false, decoded.cursorGlowEnabled)
+        assertEquals(true, decoded.cursorClickAnimationEnabled)
+        assertEquals(7000L, decoded.autoHideCursorTimeoutMs)
+
+        com.aeroflow.core.model.CustomCursorShape.entries.forEach { shape ->
+            val shapeJson = json.encodeToString(shape)
+            assertEquals(shape, json.decodeFromString<com.aeroflow.core.model.CustomCursorShape>(shapeJson))
+        }
+    }
 }

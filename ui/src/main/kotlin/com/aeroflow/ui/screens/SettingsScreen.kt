@@ -616,28 +616,20 @@ fun SettingsScreen(
             }
         }
 
-        // Phase 4: Pro Air Cursor & Glass Effects
+        // Phase 4 & Cursor Upgrade: Full Cursor Studio with Live Preview
+        item(key = "phase4_cursor_studio") {
+            com.aeroflow.ui.components.CursorSettingsCard(
+                settings = state.settings,
+                onUpdateSettings = actions::onUpdateSettings
+            )
+        }
+
+        // Phase 4: Display Effects & Media Seek
         item(key = "phase4_cursor_glass") {
             val currentSettings = state.settings
             GlassCard {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    SectionHeader(title = "Pro Air Cursor & Effects")
-                    CursorSkinPicker(
-                        selectedSkin = currentSettings.cursorSkin,
-                        onSelectSkin = actions::onSelectCursorSkin
-                    )
-                    ToggleRow(
-                        title = "Cursor Swipe Trail",
-                        subtitle = "Lightweight fading ribbon behind the Air Cursor",
-                        checked = currentSettings.cursorTrailEnabled,
-                        onCheckedChange = actions::onToggleCursorTrail
-                    )
-                    ToggleRow(
-                        title = "Auto-Hide Idle Cursor",
-                        subtitle = "Hide cursor after inactivity, lock screen, or keyboard open",
-                        checked = currentSettings.autoHideCursorEnabled,
-                        onCheckedChange = actions::onToggleAutoHideCursor
-                    )
+                    SectionHeader(title = "Effects & Media Seek")
                     ToggleRow(
                         title = "Optional GPU Blur",
                         subtitle = "Off by default to keep mid-range GPUs cool & battery lean",

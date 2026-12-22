@@ -155,6 +155,41 @@ class OverlayWindowManager(
         runOnMain { cursorView?.trailEnabled = enabled }
     }
 
+    fun applyCursorCustomization(
+        skin: com.aeroflow.core.model.CursorSkin,
+        sizeDp: Float,
+        colorArgb: Int,
+        opacity: Float,
+        glowEnabled: Boolean,
+        clickAnimationEnabled: Boolean,
+        trailEnabled: Boolean,
+        customShape: com.aeroflow.core.model.CustomCursorShape,
+        speed: Float,
+        sensitivity: Float
+    ) {
+        currentCursorSkin = skin
+        cursorStyle = CursorStyle.fromCursorSkin(skin)
+        accentColor = colorArgb
+        cursorTrailEnabled = trailEnabled
+        airMouseController.updateConfig(
+            airMouseController.getConfig().copy(
+                sensitivity = (speed * sensitivity).coerceIn(0.4f, 3.0f)
+            )
+        )
+        runOnMain {
+            cursorView?.let { v ->
+                v.cursorSkin = skin
+                v.cursorSizeDp = sizeDp.coerceIn(12f, 56f)
+                v.accentColor = colorArgb
+                v.cursorOpacity = opacity.coerceIn(0.2f, 1.0f)
+                v.glowEnabled = glowEnabled
+                v.clickAnimationEnabled = clickAnimationEnabled
+                v.trailEnabled = trailEnabled
+                v.customShape = customShape
+            }
+        }
+    }
+
     fun setRingSlices(slices: List<RingSliceAction>) {
         currentRingSlices = if (slices.isNotEmpty()) slices else defaultRingSlices()
         runOnMain { ringLauncherView?.setSlices(currentRingSlices) }

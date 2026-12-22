@@ -2,6 +2,14 @@
 
 All notable changes to **AeroFlow** are documented in this file.
 
+## [1.3.1-dev] - 2026-12-22 (Cursor Upgrade & Enhanced Tracking Lines)
+
+### Added
+- **Desktop Classic Mouse Arrow & Custom Cursor:** Added `CursorSkin.CLASSIC_ARROW` (crisp desktop arrow pointer with tip hotspot at exact click coordinate, outline, glow, and press feedback) and `CursorSkin.CUSTOM` with 5 selectable shapes (`POINTER`, `DIAMOND`, `RING_DOT`, `CROSS_CIRCLE`, `TRIANGLE`), reusing `AirMouseCursorView` with zero allocations in `onDraw()`.
+- **Cursor Settings Studio & Live Preview:** Added `CursorSettingsCard` in Settings with a real-time interactive tap/drag preview pad, all 6 cursor styles, 6 color swatches, and persisted DataStore sliders/toggles for size (`12–56 dp`), opacity (`20%–100%`), movement speed, sensitivity, auto-hide duration (`1–15 s`), trail, glow, and click ripple animation.
+- **Enhanced Multi-Modal Tracking Lines & "GOT IT!" Lock Badge:** Upgraded `MultiModalOverlayCanvas` with pose vertical posture alignment centerline, head dead-zone ring & directional arrow vector, active emerald highlight lines, and a live `GOT IT • <gesture>` confirmation pill.
+- **Tests:** Added JSON round-trip coverage for `CLASSIC_ARROW`, `CUSTOM`, `CustomCursorShape`, and all new cursor customization settings in `Phase4ContractsTest`.
+
 ## [1.3.0-dev] - 2026-12-22 (Phase 4)
 
 ### Changed

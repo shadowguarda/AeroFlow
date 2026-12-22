@@ -294,8 +294,19 @@ class AeroFlowContainer(context: Context) {
                 actionDispatcher.updateSmartScrollConfig(settings.smartScrollConfig)
                 overlayManager.setAccentColor(settings.accentColor.hex.toInt())
                 overlayManager.setHapticsEnabled(settings.hapticsEnabled)
-                overlayManager.setCursorSkin(settings.cursorSkin)
-                overlayManager.setCursorTrailEnabled(settings.cursorTrailEnabled)
+                overlayManager.applyCursorCustomization(
+                    skin = settings.cursorSkin,
+                    sizeDp = settings.cursorSizeDp,
+                    colorArgb = settings.cursorColorHex.toInt(),
+                    opacity = settings.cursorOpacity,
+                    glowEnabled = settings.cursorGlowEnabled,
+                    clickAnimationEnabled = settings.cursorClickAnimationEnabled,
+                    trailEnabled = settings.cursorTrailEnabled,
+                    customShape = settings.customCursorShape,
+                    speed = settings.cursorSpeed,
+                    sensitivity = settings.cursorSensitivity
+                )
+                overlayManager.setAutoHideTimeoutMs(settings.autoHideCursorTimeoutMs)
                 overlayManager.setRingSlices(settings.ringLauncherSlices)
                 overlayManager.updateQuickToolsTrackingMode(settings.trackingMode)
                 overlayManager.updateQuickToolsAirMouse(settings.airMouseEnabled)

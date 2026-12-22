@@ -166,9 +166,24 @@ fun MultiModalOverlayCanvas(
                 }
             }
 
-            // 3. Pose upper-body skeleton
+            // 3. Pose upper-body skeleton + vertical posture guide line
             if (overlayConfig.showSkeletonOrMesh && poseFrame != null && poseFrame.isPresent && poseFrame.landmarks.size >= 25) {
                 val p = poseFrame.landmarks
+                val locked = hysteresisState == HysteresisState.TRIGGERED || hysteresisState == HysteresisState.CONFIRMING
+                val boneColor = if (locked) glass.success else glass.ambientBlue.copy(alpha = 0.88f)
+                // Vertical posture alignment centerline between shoulders & hips
+                val ls = p[11]; val rs = p[12]; val lh = p[23]; val rh = p[24]
+                val sMidX = (if (mirror) 1f - (ls.x + rs.x) * 0.5f else (ls.x + rs.x) * 0.5f).coerceIn(0f, 1f) * w
+                val sMidY = ((ls.y + rs.y) * 0.5f).coerceIn(0f, 1f) * h
+                val hMidX = (if (mirror) 1f - (lh.x + rh.x) * 0.5f else (lh.x + rh.x) * 0.5f).coerceIn(0f, 1f) * w
+                val hMidY = ((lh.y + rh.y) * 0.5f).coerceIn(0f, 1f) * h
+                drawLine(
+                    color = boneColor.copy(alpha = 0.45f),
+                    start = Offset(sMidX, sMidY),
+                    end = Offset(hMidX, hMidY),
+                    strokeWidth = 2.5f,
+                    cap = StrokeCap.Round
+                )
                 for ((s, e) in POSE_UPPER_BONES) {
                     val a = p[s]
                     val b = p[e]
@@ -177,10 +192,10 @@ fun MultiModalOverlayCanvas(
                     val bx = (if (mirror) 1f - b.x else b.x).coerceIn(0f, 1f) * w
                     val by = b.y.coerceIn(0f, 1f) * h
                     drawLine(
-                        color = glass.success.copy(alpha = 0.85f),
+                        color = boneColor,
                         start = Offset(ax, ay),
                         end = Offset(bx, by),
-                        strokeWidth = 4f,
+                        strokeWidth = if (locked) 5f else 4f,
                         cap = StrokeCap.Round
                     )
                 }
@@ -188,27 +203,39 @@ fun MultiModalOverlayCanvas(
                     val lm = p[idx]
                     val px = (if (mirror) 1f - lm.x else lm.x).coerceIn(0f, 1f) * w
                     val py = lm.y.coerceIn(0f, 1f) * h
-                    drawCircle(color = Color.White, radius = 6f, center = Offset(px, py))
+                    drawCircle(color = if (locked) glass.success else glass.ambientBlue, radius = 9f, center = Offset(px, py), alpha = 0.35f)
+                    drawCircle(color = Color.White, radius = 5.5f, center = Offset(px, py))
                 }
             }
 
-            // 4. Head Yaw/Pitch/Roll 3D-style gizmo (top-right corner)
+            // 4. Head Yaw/Pitch/Roll 3D-style gizmo with dead-zone ring & directional guide lines
             if (overlayConfig.showHeadGizmo && headPose != null) {
                 val r = (minOf(w, h) * 0.14f).coerceIn(32f, 64f)
                 val cx = w - r - 18f
                 val cy = r + 42f
+                val yawNorm = (headPose.relativeYawDeg / 35f).coerceIn(-1f, 1f)
+                val pitchNorm = (headPose.relativePitchDeg / 25f).coerceIn(-1f, 1f)
+                val headActive = kotlin.math.abs(yawNorm) > 0.32f || kotlin.math.abs(pitchNorm) > 0.32f
+                val ringColor = if (headActive) glass.success else glass.ambientPurple.copy(alpha = 0.72f)
                 drawCircle(
-                    color = Color(0x88000000),
+                    color = Color(0x99000000),
                     radius = r,
                     center = Offset(cx, cy)
                 )
                 drawCircle(
-                    color = glass.ambientPurple.copy(alpha = 0.7f),
+                    color = ringColor,
                     radius = r,
                     center = Offset(cx, cy),
-                    style = Stroke(width = 2f)
+                    style = Stroke(width = if (headActive) 3f else 2f)
                 )
-                // Crosshair
+                // Inner dead-zone ring
+                drawCircle(
+                    color = Color(0x44FFFFFF),
+                    radius = r * 0.28f,
+                    center = Offset(cx, cy),
+                    style = Stroke(width = 1.2f)
+                )
+                // Crosshair axes
                 drawLine(Color(0x44FFFFFF), Offset(cx - r, cy), Offset(cx + r, cy), strokeWidth = 1f)
                 drawLine(Color(0x44FFFFFF), Offset(cx, cy - r), Offset(cx, cy + r), strokeWidth = 1f)
                 // Roll indicator bar
@@ -222,19 +249,17 @@ fun MultiModalOverlayCanvas(
                     strokeWidth = 2.5f,
                     cap = StrokeCap.Round
                 )
-                // Yaw/Pitch vector dot
-                val yawNorm = (headPose.relativeYawDeg / 35f).coerceIn(-1f, 1f)
-                val pitchNorm = (headPose.relativePitchDeg / 25f).coerceIn(-1f, 1f)
+                // Yaw/Pitch vector line + tip marker
                 val vx = cx + (if (mirror) -yawNorm else yawNorm) * (r * 0.78f)
                 val vy = cy + pitchNorm * (r * 0.78f)
                 drawLine(
-                    color = glass.ambientBlue,
+                    color = if (headActive) glass.success else glass.ambientBlue,
                     start = Offset(cx, cy),
                     end = Offset(vx, vy),
-                    strokeWidth = 3f,
+                    strokeWidth = if (headActive) 4f else 3f,
                     cap = StrokeCap.Round
                 )
-                drawCircle(color = Color.White, radius = 5.5f, center = Offset(vx, vy))
+                drawCircle(color = if (headActive) glass.success else Color.White, radius = 6f, center = Offset(vx, vy))
             }
         }
 
@@ -262,6 +287,29 @@ fun MultiModalOverlayCanvas(
             }
         }
 
+        // "GOT IT!" Movement Confirmation Badge (bottom-center)
+        val movementLocked = hysteresisState == HysteresisState.TRIGGERED ||
+            hysteresisState == HysteresisState.CONFIRMING ||
+            pinchDistanceRatio < 0.30f
+        if (movementLocked) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 10.dp)
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(glass.success.copy(alpha = 0.22f))
+                    .border(1.2.dp, glass.success, RoundedCornerShape(999.dp))
+                    .padding(horizontal = 14.dp, vertical = 5.dp)
+            ) {
+                Text(
+                    text = "● GOT IT • ${diagnostics.lastGesture.ifBlank { trackingMode.displayName }}",
+                    color = Color.White,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        }
+
         // FPS / p50 / p95 / Thermal HUD
         if (overlayConfig.showFpsHud) {
             Row(
@@ -274,7 +322,7 @@ fun MultiModalOverlayCanvas(
             ) {
                 HudPill(
                     text = "${trackingMode.shortCode} • ${hysteresisState.name}",
-                    color = glass.ambientBlue
+                    color = if (movementLocked) glass.success else glass.ambientBlue
                 )
                 val thermalColor = when (diagnostics.thermalState) {
                     ThermalGuardState.NORMAL -> glass.success

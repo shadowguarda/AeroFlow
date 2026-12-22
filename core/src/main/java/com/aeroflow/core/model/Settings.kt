@@ -143,7 +143,15 @@ data class AppSettings(
     val mediaSeekStepSeconds: Int = 10,
     val ringLauncherSlices: List<RingSliceAction> = defaultRingSlices(),
     val cursorTrailEnabled: Boolean = true,
-    val cursorTrailHighDetail: Boolean = false
+    val cursorTrailHighDetail: Boolean = false,
+    val cursorSizeDp: Float = 24f,
+    val cursorColorHex: Long = 0xFF38BDF8L,
+    val cursorOpacity: Float = 0.94f,
+    val cursorSpeed: Float = 1.15f,
+    val cursorSensitivity: Float = 1.0f,
+    val cursorGlowEnabled: Boolean = true,
+    val cursorClickAnimationEnabled: Boolean = true,
+    val customCursorShape: CustomCursorShape = CustomCursorShape.POINTER
 )
 
 /**

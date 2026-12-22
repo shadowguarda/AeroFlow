@@ -93,7 +93,8 @@ For release signing via environment variables or Gradle properties (`KEYSTORE_PA
 - **Notification Access** (`BIND_NOTIFICATION_LISTENER_SERVICE`): Optional, enables accurate Media Session metadata & ±5/10/15/30 s seek (falls back to standard `KeyEvent` media buttons if not granted).
 
 ## Phase 4 Highlights
-- **Direct `qpst4/XGesture` Adaptation (AGPL-3.0):** Concentric 8-slice Ring Launcher, spring-damped Pro Air Cursor (4 skins, One-Euro filter, 150 ms pinch-click freeze, trail ring buffer, echo guard), and draggable Quick Tools frosted-glass panel.
+- **Direct `qpst4/XGesture` Adaptation (AGPL-3.0):** Concentric 8-slice Ring Launcher, spring-damped Pro Air Cursor (6 skins including **Classic Mouse Arrow** & **Custom Cursor** with live interactive preview pad, color picker, size/opacity/speed/sensitivity sliders, glow/trail/click-animation toggles), and draggable Quick Tools frosted-glass panel.
+- **Enhanced Multi-Modal Tracking Lines:** Live skeleton bone lines for Hand & Pose, posture centerline, Head dead-zone reticle & directional vector lines, Face blendshape meters, and emerald `GOT IT` lock confirmation pill.
 - **Media Automation & OEM Survival:** `AeroFlowMediaListenerService` + `MediaSessionController` seek fallback and `VendorBatterySurvival` one-tap battery/autostart intents (Realme/Oppo/ColorOS, Xiaomi/HyperOS, Vivo, OnePlus, Samsung, Stock).
 - **Sleep Guard & 3s Replay Debugger:** Eye-closure & away auto-pause FSM with one-tap Resume, plus RAM-only normalized landmark replay buffer (zero video/photos saved).
 - **AMOLED Liquid Glass UI:** Pure `#000000` base, subtle top-edge glass borders, `#8B5CF6` & `#38BDF8` accents, `NowPlayingMiniBar`, `CursorSkinPicker`, optional GPU blur (OFF by default).

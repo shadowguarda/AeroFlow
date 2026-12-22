@@ -10,7 +10,21 @@ enum class CursorSkin(val displayName: String) {
     NEON_RING("Neon Ring"),
     MINIMAL_DOT("Minimal Dot"),
     PRECISION_CROSSHAIR("Precision Crosshair"),
-    GLASS_POINTER("Glass Pointer")
+    GLASS_POINTER("Glass Pointer"),
+    CLASSIC_ARROW("Classic Arrow"),
+    CUSTOM("Custom Cursor")
+}
+
+/**
+ * Shape options available when [CursorSkin.CUSTOM] is selected.
+ */
+@Serializable
+enum class CustomCursorShape(val displayName: String) {
+    POINTER("Arrow"),
+    DIAMOND("Diamond"),
+    RING_DOT("Ring + Dot"),
+    CROSS_CIRCLE("Cross + Circle"),
+    TRIANGLE("Delta")
 }
 
 /**
