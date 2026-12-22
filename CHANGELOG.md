@@ -2,6 +2,18 @@
 
 All notable changes to **AeroFlow** are documented in this file.
 
+## [1.5.1-dev] - 2026-12-22 (Settings Crash Fix, AGSL Liquid Glass & Smoothness Overhaul)
+
+### Fixed
+- **Settings Page Crash & Lag:** Added positive-size guards to `aeroThemeBackdrop`, `hudCornerTicks`, and all `Canvas` draws (preventing `IllegalArgumentException: radius must be > 0` on zero-size transition frames), replaced eager 8-card nested `ThemeStudioCard` layout with a virtualized horizontal `LazyRow`, and removed the duplicate legacy `ThemeMode` picker from `SettingsScreen`.
+- **Light/Dark Theme Contrast:** Unified `Phase4Components` and `CursorSettingsCard` under `LocalAeroThemeTokens.current` so every card, chip, and text label matches all 7 themes with crisp contrast.
+
+### Added
+- **Crash-Proof Liquid Glass Shader (`LiquidGlassModifier.kt`):** API 33+ AGSL `RuntimeShader` specular sheen & refraction tint (`GlassQuality.RICH`) wrapped safely in `runCatching`, with automatic zero-overhead gradient+rim fallback for API 28–32 and `GlassQuality.PERFORMANCE`.
+
+### Performance
+- Made `GlassCard`'s `animateContentSize()` opt-in (`animateResize = false`) to eliminate `LazyColumn` layout thrashing and streamlined `AeroFlowRoot` tab transitions to 200 ms GPU-friendly slide+fade.
+
 ## [1.5.0-dev] - 2026-12-22 (7-Theme UI Design System & Theme Studio)
 
 ### Added

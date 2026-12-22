@@ -86,18 +86,19 @@ fun CursorSettingsCard(
 
     val activeColor = Color(settings.cursorColorHex)
     val previewPath = remember { Path() }
+    val tokens = com.aeroflow.ui.theme.LocalAeroThemeTokens.current
 
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(22.dp))
+            .clip(RoundedCornerShape(tokens.cardCornerDp))
             .background(
-                Brush.verticalGradient(listOf(Color(0xFF151622), Color(0xFF0A0B10)))
+                Brush.verticalGradient(listOf(tokens.cardTop, tokens.cardBottom))
             )
             .border(
-                width = 1.dp,
-                brush = Brush.verticalGradient(listOf(Color(0x38FFFFFF), Color(0x12FFFFFF))),
-                shape = RoundedCornerShape(22.dp)
+                width = tokens.strokeWidthDp,
+                color = tokens.cardBorder,
+                shape = RoundedCornerShape(tokens.cardCornerDp)
             )
             .padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -110,8 +111,8 @@ fun CursorSettingsCard(
                 .fillMaxWidth()
                 .height(140.dp)
                 .clip(RoundedCornerShape(16.dp))
-                .background(Color(0xFF050609))
-                .border(1.dp, Color(0x28FFFFFF), RoundedCornerShape(16.dp))
+                .background(if (tokens.isDark) Color(0xFF050609) else Color(0xFF161922))
+                .border(1.dp, tokens.cardBorder, RoundedCornerShape(16.dp))
                 .pointerInput(Unit) {
                     detectTapGestures { pos ->
                         previewX = (pos.x / size.width.coerceAtLeast(1)).coerceIn(0.08f, 0.92f)
@@ -128,8 +129,9 @@ fun CursorSettingsCard(
                 }
         ) {
             Canvas(modifier = Modifier.matchParentSize()) {
+                if (size.width <= 1f || size.height <= 1f) return@Canvas
                 // Subtle dot grid
-                val step = 28.dp.toPx()
+                val step = 28.dp.toPx().coerceAtLeast(16f)
                 var gx = step
                 while (gx < size.width) {
                     var gy = step
@@ -273,10 +275,10 @@ fun CursorSettingsCard(
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(12.dp))
-                        .background(if (selected) activeColor.copy(alpha = 0.25f) else Color(0xFF101119))
+                        .background(if (selected) activeColor.copy(alpha = 0.25f) else tokens.pillBackground)
                         .border(
                             width = if (selected) 1.5.dp else 1.dp,
-                            color = if (selected) activeColor else Color(0x26FFFFFF),
+                            color = if (selected) activeColor else tokens.cardBorder,
                             shape = RoundedCornerShape(12.dp)
                         )
                         .clickable { onUpdateSettings { it.copy(cursorSkin = skin) } }
@@ -284,7 +286,7 @@ fun CursorSettingsCard(
                 ) {
                     Text(
                         text = skin.displayName,
-                        color = if (selected) Color.White else Color(0xFF94A3B8),
+                        color = if (selected) tokens.onSurface else tokens.subtleText,
                         fontSize = 11.sp,
                         fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
                     )

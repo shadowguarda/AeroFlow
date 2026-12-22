@@ -21,7 +21,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -43,16 +42,12 @@ import com.aeroflow.core.model.LandmarkReplayFrame
 import com.aeroflow.core.model.MediaNowPlaying
 import com.aeroflow.core.model.SleepGuardState
 import com.aeroflow.core.model.VendorBatteryInfo
-import com.aeroflow.ui.theme.LocalAeroGlass
-
-private val PurpleAccent = Color(0xFF8B5CF6)
-private val BlueAccent = Color(0xFF38BDF8)
-private val GlassCardTop = Color(0xFF151622)
-private val GlassCardBottom = Color(0xFF0A0B10)
-private val TopEdgeStroke = Color(0x38FFFFFF)
+import com.aeroflow.ui.theme.LocalAeroThemeTokens
+import com.aeroflow.ui.theme.hudCornerTicks
+import com.aeroflow.ui.theme.liquidGlassSurface
 
 /**
- * Compact AMOLED Liquid Glass Now Playing bar with accurate ±seek buttons.
+ * Theme-aware Liquid Glass Now Playing bar with accurate ±seek buttons.
  * Falls back cleanly to media keys when Notification Listener access is not granted.
  */
 @Composable
@@ -65,16 +60,14 @@ fun NowPlayingMiniBar(
     onOpenListenerSettings: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val tokens = LocalAeroThemeTokens.current
+    val shape = remember(tokens.cardCornerDp) { RoundedCornerShape(tokens.cardCornerDp) }
+
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(20.dp))
-            .background(Brush.verticalGradient(listOf(GlassCardTop, GlassCardBottom)))
-            .border(
-                width = 1.dp,
-                brush = Brush.verticalGradient(listOf(TopEdgeStroke, Color(0x12FFFFFF))),
-                shape = RoundedCornerShape(20.dp)
-            )
+            .liquidGlassSurface(tokens = tokens, shape = shape)
+            .hudCornerTicks(tokens)
             .padding(horizontal = 14.dp, vertical = 12.dp)
     ) {
         Row(
@@ -88,16 +81,16 @@ fun NowPlayingMiniBar(
                     .clip(CircleShape)
                     .background(
                         if (nowPlaying.isPlaying) {
-                            Brush.linearGradient(listOf(PurpleAccent, BlueAccent))
+                            Brush.linearGradient(listOf(tokens.primaryAccent, tokens.secondaryAccent))
                         } else {
-                            Brush.linearGradient(listOf(Color(0xFF232535), Color(0xFF171823)))
+                            Brush.linearGradient(listOf(tokens.pillBackground, tokens.pillBackground))
                         }
                     ),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
                     text = if (nowPlaying.isPlaying) "II" else "▶",
-                    color = Color.White,
+                    color = if (nowPlaying.isPlaying) tokens.onAccent else tokens.onSurface,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Bold
                 )
@@ -112,7 +105,7 @@ fun NowPlayingMiniBar(
                     } else {
                         "Media Controls Ready"
                     },
-                    color = Color(0xFFF8FAFC),
+                    color = tokens.onSurface,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
@@ -122,11 +115,11 @@ fun NowPlayingMiniBar(
                     text = if (nowPlaying.hasSession && nowPlaying.artist.isNotBlank()) {
                         nowPlaying.artist
                     } else if (!nowPlaying.listenerGranted) {
-                        "Media key fallback · tap to enable live metadata"
+                        "Media key fallback · tap to enable metadata"
                     } else {
                         "Offline session listener active"
                     },
-                    color = Color(0xFF94A3B8),
+                    color = tokens.subtleText,
                     fontSize = 11.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -152,7 +145,7 @@ fun NowPlayingMiniBar(
 }
 
 /**
- * Visible badge shown when Sleep & Away Guard detects closing eyes, away state, or auto-pause.
+ * Retained for compatibility; hidden when auto-pause is removed.
  */
 @Composable
 fun SleepGuardResumeBadge(
@@ -160,63 +153,38 @@ fun SleepGuardResumeBadge(
     onResume: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val tokens = LocalAeroThemeTokens.current
     AnimatedVisibility(
         visible = state != SleepGuardState.AWAKE,
         enter = fadeIn(),
         exit = fadeOut(),
         modifier = modifier
     ) {
-        val (title, subtitle, accentColor) = when (state) {
-            SleepGuardState.EYES_CLOSING -> Triple(
-                "Eyes Closing Detected",
-                "Sleep Guard will auto-pause soon if eyes stay closed",
-                Color(0xFFF59E0B)
-            )
-            SleepGuardState.AWAY -> Triple(
-                "User Away",
-                "No face/hand detected — preparing to pause",
-                BlueAccent
-            )
-            SleepGuardState.AUTO_PAUSED -> Triple(
-                "Auto-Paused by Sleep Guard",
-                "Tracking paused to save battery & prevent misfires",
-                PurpleAccent
-            )
-            SleepGuardState.AWAKE -> Triple("", "", Color.Transparent)
-        }
-
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(16.dp))
-                .background(accentColor.copy(alpha = 0.14f))
-                .border(1.dp, accentColor.copy(alpha = 0.55f), RoundedCornerShape(16.dp))
+                .clip(RoundedCornerShape(tokens.cardCornerDp))
+                .background(tokens.primaryAccent.copy(alpha = 0.14f))
+                .border(1.dp, tokens.primaryAccent.copy(alpha = 0.55f), RoundedCornerShape(tokens.cardCornerDp))
                 .padding(horizontal = 14.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = title,
-                    color = Color.White,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
-                Text(
-                    text = subtitle,
-                    color = Color(0xFF94A3B8),
-                    fontSize = 11.sp,
-                    maxLines = 2
-                )
-            }
+            Text(
+                text = state.name.replace('_', ' '),
+                color = tokens.onSurface,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.weight(1f)
+            )
             if (state == SleepGuardState.AUTO_PAUSED) {
                 Spacer(modifier = Modifier.width(8.dp))
                 Button(
                     onClick = onResume,
-                    colors = ButtonDefaults.buttonColors(containerColor = PurpleAccent),
+                    colors = ButtonDefaults.buttonColors(containerColor = tokens.primaryAccent),
                     shape = RoundedCornerShape(12.dp)
                 ) {
-                    Text("Resume", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    Text("Resume", color = tokens.onAccent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 }
             }
         }
@@ -225,7 +193,6 @@ fun SleepGuardResumeBadge(
 
 /**
  * 3-Second RAM-only Landmark Replay Debugger Card (zero video/photos saved).
- * Shows confidence sparkline, latest misfire reason, and one-tap "Tune Threshold".
  */
 @Composable
 fun ReplayDebuggerCard(
@@ -234,18 +201,15 @@ fun ReplayDebuggerCard(
     onTuneThreshold: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val tokens = LocalAeroThemeTokens.current
+    val shape = remember(tokens.cardCornerDp) { RoundedCornerShape(tokens.cardCornerDp) }
     val dashEffect = remember { PathEffect.dashPathEffect(floatArrayOf(8f, 6f), 0f) }
 
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(20.dp))
-            .background(Brush.verticalGradient(listOf(GlassCardTop, GlassCardBottom)))
-            .border(
-                width = 1.dp,
-                brush = Brush.verticalGradient(listOf(TopEdgeStroke, Color(0x12FFFFFF))),
-                shape = RoundedCornerShape(20.dp)
-            )
+            .liquidGlassSurface(tokens = tokens, shape = shape)
+            .hudCornerTicks(tokens)
             .padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
@@ -254,16 +218,16 @@ fun ReplayDebuggerCard(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Column {
+            Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = "3s Landmark Replay (RAM-only)",
-                    color = Color(0xFFF8FAFC),
+                    color = tokens.onSurface,
                     fontSize = 14.sp,
                     fontWeight = FontWeight.SemiBold
                 )
                 Text(
-                    text = "${frames.size} normalized frames · zero video/images saved",
-                    color = Color(0xFF94A3B8),
+                    text = "${frames.size} normalized frames · zero video saved",
+                    color = tokens.subtleText,
                     fontSize = 11.sp
                 )
             }
@@ -271,21 +235,21 @@ fun ReplayDebuggerCard(
                 onClick = onTuneThreshold,
                 shape = RoundedCornerShape(12.dp)
             ) {
-                Text("Tune Threshold", fontSize = 11.sp, color = BlueAccent)
+                Text("Tune", fontSize = 11.sp, color = tokens.primaryAccent)
             }
         }
 
-        // Confidence sparkline with zero allocations inside draw block
         Canvas(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(44.dp)
                 .clip(RoundedCornerShape(10.dp))
-                .background(Color(0xFF06070B))
+                .background(if (tokens.isDark) Color(0xFF06070B) else tokens.pillBackground)
         ) {
+            if (size.width <= 1f || size.height <= 1f) return@Canvas
             val midY = size.height * 0.5f
             drawLine(
-                color = Color(0x33FFFFFF),
+                color = tokens.subtleText.copy(alpha = 0.35f),
                 start = Offset(0f, midY),
                 end = Offset(size.width, midY),
                 strokeWidth = 1.5f,
@@ -303,7 +267,7 @@ fun ReplayDebuggerCard(
                     val x2 = (i + 1) * stepX
                     val y2 = size.height * (1f - f2)
                     drawLine(
-                        color = if (f2 >= 0.6f) BlueAccent else Color(0xFFF59E0B),
+                        color = if (f2 >= 0.6f) tokens.primaryAccent else tokens.warning,
                         start = Offset(x1, y1),
                         end = Offset(x2, y2),
                         strokeWidth = 3f
@@ -316,7 +280,7 @@ fun ReplayDebuggerCard(
         Text(
             text = misfireReason?.let { "Last misfire: $it" }
                 ?: "No recent misfires detected in the last 3 seconds",
-            color = if (misfireReason != null) Color(0xFFFCD34D) else Color(0xFF94A3B8),
+            color = if (misfireReason != null) tokens.warning else tokens.subtleText,
             fontSize = 11.sp
         )
     }
@@ -332,16 +296,14 @@ fun VendorBatterySurvivalCard(
     onOpenAutostart: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val tokens = LocalAeroThemeTokens.current
+    val shape = remember(tokens.cardCornerDp) { RoundedCornerShape(tokens.cardCornerDp) }
+
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(20.dp))
-            .background(Brush.verticalGradient(listOf(GlassCardTop, GlassCardBottom)))
-            .border(
-                width = 1.dp,
-                brush = Brush.verticalGradient(listOf(TopEdgeStroke, Color(0x12FFFFFF))),
-                shape = RoundedCornerShape(20.dp)
-            )
+            .liquidGlassSurface(tokens = tokens, shape = shape)
+            .hudCornerTicks(tokens)
             .padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
@@ -352,20 +314,21 @@ fun VendorBatterySurvivalCard(
         ) {
             Text(
                 text = "Battery Survival · ${info.oemFamily}",
-                color = Color(0xFFF8FAFC),
+                color = tokens.onSurface,
                 fontSize = 14.sp,
-                fontWeight = FontWeight.SemiBold
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.weight(1f)
             )
             Text(
                 text = info.manufacturer.uppercase(),
-                color = BlueAccent,
+                color = tokens.primaryAccent,
                 fontSize = 10.sp,
                 fontWeight = FontWeight.Bold
             )
         }
         Text(
             text = info.guidance,
-            color = Color(0xFF94A3B8),
+            color = tokens.subtleText,
             fontSize = 12.sp,
             lineHeight = 16.sp
         )
@@ -376,11 +339,11 @@ fun VendorBatterySurvivalCard(
             if (info.supportsUnrestrictedBattery) {
                 Button(
                     onClick = onOpenUnrestrictedBattery,
-                    colors = ButtonDefaults.buttonColors(containerColor = PurpleAccent),
+                    colors = ButtonDefaults.buttonColors(containerColor = tokens.primaryAccent),
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.weight(1f)
                 ) {
-                    Text("Unrestricted", fontSize = 12.sp, color = Color.White)
+                    Text("Unrestricted", fontSize = 12.sp, color = tokens.onAccent)
                 }
             }
             if (info.supportsAutostart) {
@@ -389,7 +352,7 @@ fun VendorBatterySurvivalCard(
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.weight(1f)
                 ) {
-                    Text("Autostart", fontSize = 12.sp, color = BlueAccent)
+                    Text("Autostart", fontSize = 12.sp, color = tokens.primaryAccent)
                 }
             }
         }
@@ -397,7 +360,7 @@ fun VendorBatterySurvivalCard(
 }
 
 /**
- * 4-skin Air Cursor picker with lightweight vector previews (zero draw allocations).
+ * Compact 6-skin Air Cursor picker using active theme tokens.
  */
 @Composable
 fun CursorSkinPicker(
@@ -405,10 +368,11 @@ fun CursorSkinPicker(
     onSelectSkin: (CursorSkin) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val tokens = LocalAeroThemeTokens.current
     val skins = remember { CursorSkin.entries }
     Row(
         modifier = modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         skins.forEach { skin ->
             val selected = skin == selectedSkin
@@ -424,54 +388,54 @@ fun CursorSkinPicker(
                 modifier = Modifier
                     .weight(1f)
                     .clip(RoundedCornerShape(14.dp))
-                    .background(
-                        if (selected) PurpleAccent.copy(alpha = 0.22f) else Color(0xFF101119)
-                    )
+                    .background(if (selected) tokens.pillActiveBg else tokens.pillBackground)
                     .border(
                         width = if (selected) 1.5.dp else 1.dp,
-                        color = if (selected) PurpleAccent else Color(0x26FFFFFF),
+                        color = if (selected) tokens.primaryAccent else tokens.cardBorder,
                         shape = RoundedCornerShape(14.dp)
                     )
                     .clickable { onSelectSkin(skin) }
-                    .padding(vertical = 10.dp),
+                    .padding(vertical = 8.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(6.dp)
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                Canvas(modifier = Modifier.size(26.dp)) {
+                Canvas(modifier = Modifier.size(22.dp)) {
+                    if (size.width <= 1f || size.height <= 1f) return@Canvas
                     val c = Offset(size.width / 2f, size.height / 2f)
                     val r = size.minDimension * 0.34f
+                    val fg = if (selected) tokens.pillActiveFg else tokens.onSurface
                     when (skin) {
                         CursorSkin.NEON_RING -> {
-                            drawCircle(color = BlueAccent, radius = r, center = c, style = Stroke(width = 4f))
-                            drawCircle(color = Color.White, radius = r * 0.28f, center = c)
+                            drawCircle(color = tokens.primaryAccent, radius = r, center = c, style = Stroke(width = 3.5f))
+                            drawCircle(color = fg, radius = r * 0.28f, center = c)
                         }
                         CursorSkin.MINIMAL_DOT -> {
-                            drawCircle(color = Color.White, radius = r * 0.5f, center = c)
+                            drawCircle(color = fg, radius = r * 0.5f, center = c)
                         }
                         CursorSkin.PRECISION_CROSSHAIR -> {
-                            drawLine(BlueAccent, Offset(c.x - r, c.y), Offset(c.x + r, c.y), strokeWidth = 2.5f)
-                            drawLine(BlueAccent, Offset(c.x, c.y - r), Offset(c.x, c.y + r), strokeWidth = 2.5f)
-                            drawCircle(color = PurpleAccent, radius = r * 0.3f, center = c, style = Stroke(width = 2f))
+                            drawLine(fg, Offset(c.x - r, c.y), Offset(c.x + r, c.y), strokeWidth = 2f)
+                            drawLine(fg, Offset(c.x, c.y - r), Offset(c.x, c.y + r), strokeWidth = 2f)
                         }
                         CursorSkin.GLASS_POINTER -> {
-                            drawCircle(color = Color(0x44FFFFFF), radius = r, center = c)
-                            drawCircle(color = Color(0xCCFFFFFF), radius = r, center = c, style = Stroke(width = 2.5f))
+                            drawCircle(color = fg.copy(alpha = 0.25f), radius = r, center = c)
+                            drawCircle(color = fg, radius = r, center = c, style = Stroke(width = 2f))
                         }
                         CursorSkin.CLASSIC_ARROW -> {
-                            drawLine(Color.White, Offset(c.x - r * 0.6f, c.y - r * 0.7f), Offset(c.x - r * 0.6f, c.y + r * 0.7f), strokeWidth = 3f)
-                            drawLine(Color.White, Offset(c.x - r * 0.6f, c.y - r * 0.7f), Offset(c.x + r * 0.7f, c.y + r * 0.1f), strokeWidth = 3f)
+                            drawLine(fg, Offset(c.x - r * 0.55f, c.y - r * 0.65f), Offset(c.x - r * 0.55f, c.y + r * 0.65f), strokeWidth = 2.5f)
+                            drawLine(fg, Offset(c.x - r * 0.55f, c.y - r * 0.65f), Offset(c.x + r * 0.65f, c.y + r * 0.1f), strokeWidth = 2.5f)
                         }
                         CursorSkin.CUSTOM -> {
-                            drawCircle(color = PurpleAccent, radius = r * 0.85f, center = c, style = Stroke(width = 3f))
-                            drawCircle(color = BlueAccent, radius = r * 0.35f, center = c)
+                            drawCircle(color = tokens.secondaryAccent, radius = r * 0.8f, center = c, style = Stroke(width = 2.5f))
+                            drawCircle(color = fg, radius = r * 0.32f, center = c)
                         }
                     }
                 }
                 Text(
                     text = label,
-                    color = if (selected) Color.White else Color(0xFF94A3B8),
-                    fontSize = 11.sp,
-                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                    color = if (selected) tokens.pillActiveFg else tokens.subtleText,
+                    fontSize = 10.sp,
+                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                    maxLines = 1
                 )
             }
         }
@@ -484,13 +448,14 @@ private fun MiniGlassActionChip(
     accent: Boolean = false,
     onClick: () -> Unit
 ) {
+    val tokens = LocalAeroThemeTokens.current
     Box(
         modifier = Modifier
             .clip(RoundedCornerShape(10.dp))
-            .background(if (accent) PurpleAccent.copy(alpha = 0.28f) else Color(0x1AFFFFFF))
+            .background(if (accent) tokens.pillActiveBg else tokens.pillBackground)
             .border(
                 width = 1.dp,
-                color = if (accent) PurpleAccent else Color(0x28FFFFFF),
+                color = if (accent) tokens.primaryAccent else tokens.cardBorder,
                 shape = RoundedCornerShape(10.dp)
             )
             .clickable(onClick = onClick)
@@ -499,7 +464,7 @@ private fun MiniGlassActionChip(
     ) {
         Text(
             text = label,
-            color = Color.White,
+            color = if (accent) tokens.pillActiveFg else tokens.onSurface,
             fontSize = 11.sp,
             fontWeight = FontWeight.SemiBold
         )

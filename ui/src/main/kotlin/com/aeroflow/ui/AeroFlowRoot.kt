@@ -170,20 +170,16 @@ fun AeroFlowRoot(
                                     fadeIn(tween(0)).togetherWith(fadeOut(tween(0)))
                                 } else {
                                     val movingRight = targetState.ordinal > initialState.ordinal
-                                    val dur = (250 * motionScale).toInt().coerceAtLeast(120)
+                                    val dur = (200 * motionScale).toInt().coerceAtLeast(100)
                                     (slideInHorizontally(
                                         animationSpec = tween(dur, easing = FastOutSlowInEasing),
-                                        initialOffsetX = { full -> if (movingRight) full / 6 else -full / 6 }
-                                    ) + fadeIn(tween(dur, easing = FastOutSlowInEasing)) +
-                                        scaleIn(
-                                            initialScale = 0.975f,
-                                            animationSpec = tween(dur, easing = FastOutSlowInEasing)
-                                        ))
+                                        initialOffsetX = { full -> if (movingRight) full / 10 else -full / 10 }
+                                    ) + fadeIn(tween(dur, easing = FastOutSlowInEasing)))
                                         .togetherWith(
                                             slideOutHorizontally(
-                                                animationSpec = tween((dur * 0.8f).toInt(), easing = FastOutSlowInEasing),
-                                                targetOffsetX = { full -> if (movingRight) -full / 8 else full / 8 }
-                                            ) + fadeOut(tween((dur * 0.6f).toInt()))
+                                                animationSpec = tween((dur * 0.75f).toInt(), easing = FastOutSlowInEasing),
+                                                targetOffsetX = { full -> if (movingRight) -full / 14 else full / 14 }
+                                            ) + fadeOut(tween((dur * 0.55f).toInt()))
                                         )
                                 }
                             },

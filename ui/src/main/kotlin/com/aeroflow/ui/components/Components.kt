@@ -5,6 +5,7 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.runtime.remember
 import com.aeroflow.ui.theme.hudCornerTicks
+import com.aeroflow.ui.theme.liquidGlassSurface
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -51,50 +52,12 @@ fun GlassCard(
     cornerRadius: Dp = 22.dp,
     onClick: (() -> Unit)? = null,
     contentPadding: Dp = 16.dp,
+    animateResize: Boolean = false,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    val glass = LocalAeroGlass.current
     val tokens = com.aeroflow.ui.theme.LocalAeroThemeTokens.current
     val effectiveCorner = if (cornerRadius == 22.dp) tokens.cardCornerDp else cornerRadius
     val shape = remember(effectiveCorner) { RoundedCornerShape(effectiveCorner) }
-    val borderBrush = remember(tokens, glass, highlighted) {
-        if (highlighted) {
-            Brush.verticalGradient(
-                colors = listOf(
-                    tokens.primaryAccent.copy(alpha = 0.88f),
-                    tokens.secondaryAccent.copy(alpha = 0.55f),
-                    tokens.cardBorder.copy(alpha = 0.35f)
-                )
-            )
-        } else {
-            Brush.verticalGradient(
-                colors = listOf(
-                    tokens.cardHighlightTop,
-                    tokens.cardBorder,
-                    tokens.cardBorder.copy(alpha = if (tokens.cardStyle == com.aeroflow.ui.theme.CardStyle.BAUHAUS_INK || tokens.cardStyle == com.aeroflow.ui.theme.CardStyle.TELEMETRY_HUD) 1f else 0.25f)
-                )
-            )
-        }
-    }
-    val bgBrush = remember(tokens, highlighted) {
-        if (highlighted && tokens.isDark) {
-            Brush.verticalGradient(
-                colors = listOf(
-                    tokens.primaryAccent.copy(alpha = 0.14f),
-                    tokens.cardTop,
-                    tokens.cardBottom
-                )
-            )
-        } else if (highlighted && tokens.cardStyle == com.aeroflow.ui.theme.CardStyle.SOLAR_EDITORIAL) {
-            Brush.verticalGradient(
-                colors = listOf(Color(0xFF1A1A1A), Color(0xFF101010))
-            )
-        } else {
-            Brush.verticalGradient(
-                colors = listOf(tokens.cardTop, tokens.cardBottom)
-            )
-        }
-    }
 
     val clickableModifier = if (onClick != null) {
         Modifier.clickable(onClick = onClick)
@@ -102,23 +65,21 @@ fun GlassCard(
         Modifier
     }
 
-    val animModifier = if (tokens.animationIntensity == com.aeroflow.core.model.AnimationIntensity.REDUCED) {
-        Modifier
-    } else {
+    val animModifier = if (animateResize && tokens.animationIntensity != com.aeroflow.core.model.AnimationIntensity.REDUCED) {
         Modifier.animateContentSize(
             animationSpec = spring(
                 dampingRatio = tokens.springDamping,
                 stiffness = tokens.springStiffness
             )
         )
+    } else {
+        Modifier
     }
 
     Column(
         modifier = modifier
             .then(animModifier)
-            .clip(shape)
-            .background(bgBrush)
-            .border(tokens.strokeWidthDp, borderBrush, shape)
+            .liquidGlassSurface(tokens = tokens, shape = shape, highlighted = highlighted)
             .hudCornerTicks(tokens)
             .then(clickableModifier)
             .padding(contentPadding),

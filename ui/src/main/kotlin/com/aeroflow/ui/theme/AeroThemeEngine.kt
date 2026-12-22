@@ -488,6 +488,7 @@ val LocalAeroThemeTokens = staticCompositionLocalOf {
  * Zero stacked real-time blurs — keeps mid-range devices (e.g., Helio G85 / 4 GB RAM) smooth.
  */
 fun Modifier.aeroThemeBackdrop(tokens: AeroThemeTokens): Modifier = drawBehind {
+    if (size.width <= 1f || size.height <= 1f) return@drawBehind
     when (tokens.id) {
         AeroThemeId.BOTANICAL_GLASS -> {
             drawRect(
@@ -499,7 +500,7 @@ fun Modifier.aeroThemeBackdrop(tokens: AeroThemeTokens): Modifier = drawBehind {
         AeroThemeId.CYBER_TELEMETRY -> {
             drawRect(color = tokens.background)
             if (tokens.showGridOverlay) {
-                val step = 28.dp.toPx()
+                val step = 28.dp.toPx().coerceAtLeast(16f)
                 val gridColor = tokens.cardBorder.copy(alpha = if (tokens.isDark) 0.14f else 0.10f)
                 var x = step
                 while (x < size.width) {
@@ -535,7 +536,7 @@ fun Modifier.aeroThemeBackdrop(tokens: AeroThemeTokens): Modifier = drawBehind {
             )
             if (tokens.showSolarOrb) {
                 val orbCenter = Offset(size.width * 0.78f, size.height * 0.22f)
-                val orbRadius = size.minDimension * 0.56f
+                val orbRadius = (size.minDimension * 0.56f).coerceAtLeast(1f)
                 drawCircle(
                     brush = Brush.radialGradient(
                         colors = listOf(
@@ -576,6 +577,7 @@ fun Modifier.hudCornerTicks(tokens: AeroThemeTokens): Modifier = if (!tokens.sho
     this
 } else {
     drawBehind {
+        if (size.width <= 4f || size.height <= 4f) return@drawBehind
         val len = 10.dp.toPx()
         val sw = 1.6.dp.toPx()
         val c = tokens.primaryAccent.copy(alpha = 0.78f)
