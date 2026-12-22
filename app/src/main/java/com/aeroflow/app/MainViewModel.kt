@@ -805,8 +805,8 @@ class MainViewModel(
 
     fun tuneThresholdFromReplay() {
         updateSettings { s ->
-            val next = (s.minConfidence + 0.05f).coerceIn(0.45f, 0.90f)
-            s.copy(minConfidence = next)
+            val next = (s.minConfidenceThreshold + 0.05f).coerceIn(0.45f, 0.90f)
+            s.copy(minConfidenceThreshold = next)
         }
         showBanner("Confidence threshold tightened (+0.05) to reduce misfires.")
     }
