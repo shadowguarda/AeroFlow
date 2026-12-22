@@ -273,6 +273,10 @@ class AeroFlowGestureEngine(
             }
         }
 
+        val userPresent = frame.handFrame != null ||
+            frame.headPose != null ||
+            frame.blendshapes != null ||
+            frame.poseFrame != null
         val confidence = _signalQualityScore.value
         val misfireReason = when {
             !_clutchEngaged.value -> "Clutch disengaged"
@@ -280,11 +284,7 @@ class AeroFlowGestureEngine(
                 "Low signal quality (${(confidence * 100).toInt()}%)"
             else -> null
         }
-        val stateLabel = if (guardState != SleepGuardState.AWAKE) {
-            guardState.name
-        } else {
-            _hysteresisState.value.name
-        }
+        val stateLabel = _hysteresisState.value.name
         replayBuffer.record(
             LandmarkReplayFrame(
                 timestampMs = frame.timestampMs,
