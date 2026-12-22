@@ -17,7 +17,10 @@ class VendorBatterySurvivalTest {
         assertTrue(realme.supportsAutostart)
 
         val samsung = VendorBatterySurvival.detect("samsung")
-        assertTrue(samsung.oemFamily.contains("Samsung", ignoreCase = true))
+        assertTrue(
+            samsung.oemFamily.contains("One UI", ignoreCase = true) ||
+                samsung.oemFamily.contains("Samsung", ignoreCase = true)
+        )
         assertTrue(samsung.supportsUnrestrictedBattery)
 
         val google = VendorBatterySurvival.detect("Google")

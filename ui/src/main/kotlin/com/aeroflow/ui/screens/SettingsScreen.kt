@@ -618,35 +618,36 @@ fun SettingsScreen(
 
         // Phase 4: Pro Air Cursor & Glass Effects
         item(key = "phase4_cursor_glass") {
+            val currentSettings = state.settings
             GlassCard {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     SectionHeader(title = "Pro Air Cursor & Effects")
                     CursorSkinPicker(
-                        selectedSkin = settings.cursorSkin,
+                        selectedSkin = currentSettings.cursorSkin,
                         onSelectSkin = actions::onSelectCursorSkin
                     )
                     ToggleRow(
-                        label = "Cursor Swipe Trail",
+                        title = "Cursor Swipe Trail",
                         subtitle = "Lightweight fading ribbon behind the Air Cursor",
-                        checked = settings.cursorTrailEnabled,
+                        checked = currentSettings.cursorTrailEnabled,
                         onCheckedChange = actions::onToggleCursorTrail
                     )
                     ToggleRow(
-                        label = "Auto-Hide Idle Cursor",
+                        title = "Auto-Hide Idle Cursor",
                         subtitle = "Hide cursor after inactivity, lock screen, or keyboard open",
-                        checked = settings.autoHideCursorEnabled,
+                        checked = currentSettings.autoHideCursorEnabled,
                         onCheckedChange = actions::onToggleAutoHideCursor
                     )
                     ToggleRow(
-                        label = "Optional GPU Blur",
+                        title = "Optional GPU Blur",
                         subtitle = "Off by default to keep mid-range GPUs cool & battery lean",
-                        checked = settings.optionalBlurEnabled,
+                        checked = currentSettings.optionalBlurEnabled,
                         onCheckedChange = actions::onToggleOptionalBlur
                     )
                     LabeledSliderRow(
-                        label = "Media Seek Step",
-                        valueText = "${settings.mediaSeekStepSeconds}s",
-                        value = settings.mediaSeekStepSeconds.toFloat(),
+                        title = "Media Seek Step",
+                        valueText = "${currentSettings.mediaSeekStepSeconds}s",
+                        value = currentSettings.mediaSeekStepSeconds.toFloat(),
                         valueRange = 5f..30f,
                         onValueChange = { raw ->
                             val snapped = ((raw / 5f).toInt() * 5).coerceIn(5, 30)
@@ -659,19 +660,20 @@ fun SettingsScreen(
 
         // Phase 4: Sleep & Away Auto-Pause Guard
         item(key = "phase4_sleep_guard") {
+            val currentSettings = state.settings
             GlassCard {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     SectionHeader(title = "Sleep & Away Guard")
                     ToggleRow(
-                        label = "Auto-Pause on Closed Eyes / Away",
+                        title = "Auto-Pause on Closed Eyes / Away",
                         subtitle = "Uses eye-closure blendshapes & away timer to pause tracking",
-                        checked = settings.sleepGuardEnabled,
+                        checked = currentSettings.sleepGuardEnabled,
                         onCheckedChange = actions::onToggleSleepGuard
                     )
                     LabeledSliderRow(
-                        label = "Eyes-Closed Timeout",
-                        valueText = "${settings.sleepEyesClosedTimeoutMs / 1000}s",
-                        value = (settings.sleepEyesClosedTimeoutMs / 1000f),
+                        title = "Eyes-Closed Timeout",
+                        valueText = "${currentSettings.sleepEyesClosedTimeoutMs / 1000}s",
+                        value = (currentSettings.sleepEyesClosedTimeoutMs / 1000f),
                         valueRange = 4f..15f,
                         onValueChange = { raw ->
                             actions.onSetSleepTimeoutMs(raw.toLong().coerceIn(4L, 15L) * 1000L)
