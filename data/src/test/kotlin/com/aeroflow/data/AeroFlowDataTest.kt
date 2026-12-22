@@ -367,7 +367,7 @@ class AeroFlowDataTest {
         val restored = parsed.getOrNull()!!.appSettings!!
         assertEquals(com.aeroflow.core.model.CursorSkin.NEON_RING, restored.cursorSkin)
         assertFalse(restored.optionalBlurEnabled)
-        assertTrue(restored.sleepGuardEnabled)
+        assertFalse(restored.sleepGuardEnabled)
         assertEquals(6000L, restored.sleepEyesClosedTimeoutMs)
         assertEquals(5000L, restored.awayTimeoutMs)
         assertTrue(restored.autoHideCursorEnabled)
