@@ -9,13 +9,13 @@ import org.junit.Test
 class MediaSessionControllerTest {
 
     private class FakeBridge(
-        var snapshot: MediaNowPlaying,
+        var currentSnapshot: MediaNowPlaying,
         var seekResult: Boolean = true,
         var playPauseResult: Boolean = true
     ) : MediaTransportBridge {
         var lastSeekToMs: Long? = null
-        override fun isListenerGranted(): Boolean = snapshot.listenerGranted
-        override fun getSnapshot(): MediaNowPlaying = snapshot
+        override fun isListenerGranted(): Boolean = currentSnapshot.listenerGranted
+        override fun getSnapshot(): MediaNowPlaying = currentSnapshot
         override fun seekTo(positionMs: Long): Boolean {
             lastSeekToMs = positionMs
             return seekResult
