@@ -19,10 +19,15 @@ import com.aeroflow.core.model.ActionType
 import com.aeroflow.core.model.AppProfile
 import com.aeroflow.core.model.AppSettings
 import com.aeroflow.core.model.DiagnosticMetrics
+import com.aeroflow.core.model.GestureIdentifier
 import com.aeroflow.core.model.TrackingMode
 import com.aeroflow.overlay.AeroFlowTileBridge
+import com.aeroflow.overlay.AirMouseAction
+import com.aeroflow.overlay.AirMousePointerSession
 import com.aeroflow.overlay.GestureServiceNotification
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 
@@ -40,6 +45,11 @@ class GestureControlService : LifecycleService() {
 
     private lateinit var container: AeroFlowContainer
     private var pipelineJobs: MutableList<Job> = mutableListOf()
+
+    private val pointerSession by lazy {
+        AirMousePointerSession(container.overlayManager.airMouseController)
+    }
+    private val pointerActions = Channel<AirMouseAction>(Channel.UNLIMITED)
 
     @Volatile
     private var currentSettings: AppSettings = AppSettings()
@@ -117,6 +127,13 @@ class GestureControlService : LifecycleService() {
     override fun onDestroy() {
         pipelineJobs.forEach { it.cancel() }
         pipelineJobs.clear()
+
+        // The consumer job is gone, so lift any held drag directly.
+        if (pointerSession.cancel() != null) {
+            container.appScope.launch(Dispatchers.Main) {
+                ServiceBridge.getService()?.releaseHold()
+            }
+        }
 
         try {
             unregisterReceiver(notificationActionReceiver)
@@ -200,9 +217,14 @@ class GestureControlService : LifecycleService() {
         container.cameraTracker.setPaused(isPaused)
         if (isPaused) {
             container.actionDispatcher.onHandLost()
+            releasePointer()
         }
         refreshNotification()
         updateOverlayState()
+    }
+
+    private fun releasePointer() {
+        pointerSession.cancel()?.let { pointerActions.trySend(it) }
     }
 
     private fun startPipeline() {
@@ -304,6 +326,15 @@ class GestureControlService : LifecycleService() {
                     lastTriggeredMsByKey = lastTriggeredMsByKey
                 ) ?: return@collect
 
+                // With Air Mouse on, the pointer itself turns pinches into clicks and drags.
+                val identifier = event.identifier
+                if (currentSettings.airMouseEnabled &&
+                    identifier is GestureIdentifier.BuiltIn &&
+                    AirMousePointerSession.ownsGesture(identifier.gesture.name, action.actionType)
+                ) {
+                    return@collect
+                }
+
                 lastTriggeredMsByKey[event.identifier.storageKey] = event.timestampMs
 
                 container.overlayManager.showGestureFeedback(
@@ -337,11 +368,28 @@ class GestureControlService : LifecycleService() {
             }
         }
 
-        // 4. Mirror Air Mouse state to overlay cursor
+        // 4. Drive the pointer: relative movement, pinch click and drag
         pipelineJobs += lifecycleScope.launch {
             container.gestureEngine.airMouseState.collect { airMouse ->
-                if (!currentSettings.airMouseEnabled) return@collect
-                container.overlayManager.updateCursor(airMouse)
+                if (!currentSettings.airMouseEnabled || isPaused) {
+                    releasePointer()
+                    return@collect
+                }
+                val frame = pointerSession.onState(airMouse)
+                container.overlayManager.updateCursor(frame.state)
+                frame.actions.forEach { pointerActions.trySend(it) }
+            }
+        }
+
+        // Gestures are injected one at a time without stalling pointer movement.
+        pipelineJobs += lifecycleScope.launch {
+            for (received in pointerActions) {
+                var action = received
+                // Skip stale drag positions that queued up during the previous stroke.
+                while (action is AirMouseAction.DragMove) {
+                    action = pointerActions.tryReceive().getOrNull() ?: break
+                }
+                performPointerAction(action)
             }
         }
 
@@ -359,6 +407,44 @@ class GestureControlService : LifecycleService() {
                 container.overlayManager.updateMetrics(enriched)
             }
         }
+    }
+
+    private suspend fun performPointerAction(action: AirMouseAction) {
+        when (action) {
+            is AirMouseAction.Click -> click(action.normalizedX, action.normalizedY)
+            // The first click was already sent; a second tap completes the double click.
+            is AirMouseAction.DoubleClick -> click(action.normalizedX, action.normalizedY)
+            is AirMouseAction.DragStart -> holdStroke(action.normalizedX, action.normalizedY) { s, x, y ->
+                s.startHold(x, y).onError { msg, _ -> container.emitStatusMessage(msg) }
+            }
+            is AirMouseAction.DragMove -> holdStroke(action.normalizedX, action.normalizedY) { s, x, y ->
+                s.continueDrag(x, y)
+            }
+            is AirMouseAction.DragEnd -> holdStroke(action.normalizedX, action.normalizedY) { s, x, y ->
+                s.releaseHold(x, y)
+            }
+            else -> Unit
+        }
+    }
+
+    private suspend fun holdStroke(
+        nx: Float,
+        ny: Float,
+        block: suspend (com.aeroflow.accessibility.AeroFlowAccessibilityService, Float, Float) -> Unit
+    ) {
+        val service = ServiceBridge.getService() ?: return
+        val (x, y) = service.normalizedToPx(nx, ny)
+        block(service, x, y)
+    }
+
+    private suspend fun click(nx: Float, ny: Float) {
+        container.actionDispatcher.performPinchClick(nx, ny)
+            .onSuccess {
+                if (currentSettings.hapticsEnabled) {
+                    container.overlayManager.hapticFeedbackHelper.tickPinchClick()
+                }
+            }
+            .onError { msg, _ -> container.emitStatusMessage(msg) }
     }
 
     private fun resolveEffectiveTrackingMode(): TrackingMode {
@@ -385,6 +471,9 @@ class GestureControlService : LifecycleService() {
     }
 
     private fun syncOverlays() {
+        container.overlayManager.setCursorConfig(currentSettings.cursorConfig)
+        if (!currentSettings.airMouseEnabled) releasePointer()
+
         if (!container.overlayManager.canDrawOverlays()) {
             container.overlayManager.hide()
             detachFloatingMonitorPreview()
