@@ -131,7 +131,8 @@ data class AppSettings(
     val floatingMonitorSizeIndex: Int = 1,
     val pipAutoEnterEnabled: Boolean = true,
     val blinkMinRefractoryMs: Long = 220L,
-    val liveMonitorOverlayConfig: OverlayLayerConfig = OverlayLayerConfig()
+    val liveMonitorOverlayConfig: OverlayLayerConfig = OverlayLayerConfig(),
+    val cursorConfig: CursorConfig = CursorConfig()
 )
 
 /**
