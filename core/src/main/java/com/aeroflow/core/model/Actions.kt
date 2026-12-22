@@ -47,11 +47,17 @@ enum class ActionType(
     RELEASE("Release", ActionCategory.INTERACTION),
     AIR_MOUSE_MOVE("Air Mouse Move", ActionCategory.INTERACTION),
     PINCH_CLICK("Pinch Click", ActionCategory.INTERACTION),
+    OPEN_RING_LAUNCHER("Open Ring Launcher", ActionCategory.INTERACTION),
+    OPEN_QUICK_TOOLS("Open Quick Tools", ActionCategory.INTERACTION),
+    TOGGLE_AIR_MOUSE("Toggle Air Mouse", ActionCategory.INTERACTION),
+    SLEEP_GUARD_RESUME("Resume from Auto-Pause", ActionCategory.INTERACTION),
 
     // Media & System
     MEDIA_PLAY_PAUSE("Play / Pause", ActionCategory.MEDIA_SYSTEM),
     MEDIA_NEXT("Next Track", ActionCategory.MEDIA_SYSTEM),
     MEDIA_PREV("Previous Track", ActionCategory.MEDIA_SYSTEM),
+    MEDIA_SEEK_FORWARD("Seek Forward", ActionCategory.MEDIA_SYSTEM),
+    MEDIA_SEEK_BACKWARD("Seek Backward", ActionCategory.MEDIA_SYSTEM),
     VOLUME_UP("Volume Up", ActionCategory.MEDIA_SYSTEM),
     VOLUME_DOWN("Volume Down", ActionCategory.MEDIA_SYSTEM),
     VOLUME_MUTE("Mute / Unmute", ActionCategory.MEDIA_SYSTEM),

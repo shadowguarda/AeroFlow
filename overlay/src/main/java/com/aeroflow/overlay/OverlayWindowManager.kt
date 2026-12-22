@@ -17,9 +17,14 @@ import android.view.ViewGroup
 import android.view.WindowManager
 import android.view.animation.DecelerateInterpolator
 import com.aeroflow.core.model.AirMouseState
+import com.aeroflow.core.model.CursorSkin
 import com.aeroflow.core.model.DiagnosticMetrics
 import com.aeroflow.core.model.HandFrame
+import com.aeroflow.core.model.MediaNowPlaying
 import com.aeroflow.core.model.OverlayConfig
+import com.aeroflow.core.model.RingSliceAction
+import com.aeroflow.core.model.TrackingMode
+import com.aeroflow.core.model.defaultRingSlices
 import com.aeroflow.core.ports.OverlayControllerPort
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -82,6 +87,25 @@ class OverlayWindowManager(
         override fun onClose() { hideFloatingMonitor() }
     }
 
+    // Phase 4: Ring Launcher, Quick Tools, Cursor Skin & Trail
+    private var ringLauncherView: RingLauncherOverlayView? = null
+    private var ringLauncherParams: WindowManager.LayoutParams? = null
+    private var currentRingSlices: List<RingSliceAction> = defaultRingSlices()
+    private val _isRingLauncherShowing = MutableStateFlow(false)
+    val isRingLauncherShowing: StateFlow<Boolean> = _isRingLauncherShowing.asStateFlow()
+
+    private var quickToolsView: QuickToolsOverlayView? = null
+    private var quickToolsParams: WindowManager.LayoutParams? = null
+    private var quickToolsCallbacks: QuickToolsCallbacks = object : QuickToolsCallbacks {}
+    private val _isQuickToolsShowing = MutableStateFlow(false)
+    val isQuickToolsShowing: StateFlow<Boolean> = _isQuickToolsShowing.asStateFlow()
+
+    private var currentCursorSkin: CursorSkin = CursorSkin.NEON_RING
+    private var cursorTrailEnabled: Boolean = true
+    private var lastNowPlaying: MediaNowPlaying = MediaNowPlaying()
+    private var lastTrackingMode: TrackingMode = TrackingMode.HAND
+    private var lastSeekStepSeconds: Int = 10
+
     private var lastIsRunning: Boolean = true
     private var lastIsPaused: Boolean = false
     private var lastCameraActive: Boolean = false
@@ -116,7 +140,183 @@ class OverlayWindowManager(
 
     fun setCursorStyle(style: CursorStyle) {
         cursorStyle = style
+        currentCursorSkin = style.toCursorSkin()
         runOnMain { cursorView?.cursorStyle = style }
+    }
+
+    fun setCursorSkin(skin: CursorSkin) {
+        currentCursorSkin = skin
+        cursorStyle = CursorStyle.fromCursorSkin(skin)
+        runOnMain { cursorView?.cursorSkin = skin }
+    }
+
+    fun setCursorTrailEnabled(enabled: Boolean) {
+        cursorTrailEnabled = enabled
+        runOnMain { cursorView?.trailEnabled = enabled }
+    }
+
+    fun setRingSlices(slices: List<RingSliceAction>) {
+        currentRingSlices = if (slices.isNotEmpty()) slices else defaultRingSlices()
+        runOnMain { ringLauncherView?.setSlices(currentRingSlices) }
+    }
+
+    fun setQuickToolsCallbacks(callbacks: QuickToolsCallbacks) {
+        quickToolsCallbacks = callbacks
+    }
+
+    fun showRingLauncher(
+        anchorNormalizedX: Float = _cursorNormalized.value.first,
+        anchorNormalizedY: Float = _cursorNormalized.value.second,
+        slices: List<RingSliceAction> = currentRingSlices
+    ) {
+        if (!canDrawOverlays()) return
+        currentRingSlices = if (slices.isNotEmpty()) slices else defaultRingSlices()
+        runOnMain {
+            val wm = windowManager ?: return@runOnMain
+            val (screenW, screenH) = getScreenSizePx()
+            val anchorPxX = (anchorNormalizedX.coerceIn(0f, 1f) * screenW)
+            val anchorPxY = (anchorNormalizedY.coerceIn(0f, 1f) * screenH)
+
+            val view = ringLauncherView ?: RingLauncherOverlayView(context).also { v ->
+                val params = WindowManager.LayoutParams(
+                    WindowManager.LayoutParams.MATCH_PARENT,
+                    WindowManager.LayoutParams.MATCH_PARENT,
+                    WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                    WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                        WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                        WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                    PixelFormat.TRANSLUCENT
+                ).apply {
+                    gravity = Gravity.TOP or Gravity.START
+                }
+                ringLauncherView = v
+                ringLauncherParams = params
+                try {
+                    wm.addView(v, params)
+                } catch (_: Throwable) {
+                    ringLauncherView = null
+                    ringLauncherParams = null
+                    return@runOnMain
+                }
+            }
+            view.setSlices(currentRingSlices)
+            view.setAnchor(anchorPxX, anchorPxY)
+            view.setRevealProgress(1f)
+            view.setHighlightedSlice(-1)
+            view.setDwellProgress(0f)
+            _isRingLauncherShowing.value = true
+        }
+    }
+
+    fun updateRingLauncherSelection(highlightedIndex: Int, dwellProgress: Float) {
+        runOnMain {
+            ringLauncherView?.setHighlightedSlice(highlightedIndex)
+            ringLauncherView?.setDwellProgress(dwellProgress)
+        }
+    }
+
+    fun hideRingLauncher() {
+        runOnMain {
+            safeRemoveView(ringLauncherView)
+            ringLauncherView = null
+            ringLauncherParams = null
+            _isRingLauncherShowing.value = false
+        }
+    }
+
+    fun showQuickTools(callbacks: QuickToolsCallbacks? = null) {
+        if (!canDrawOverlays()) return
+        if (callbacks != null) quickToolsCallbacks = callbacks
+        runOnMain {
+            if (quickToolsView != null) {
+                quickToolsView?.updateNowPlaying(lastNowPlaying)
+                quickToolsView?.updateTrackingMode(lastTrackingMode)
+                quickToolsView?.updateAirMouseEnabled(lastAirMouseEnabled)
+                quickToolsView?.updateMediaSeekStepSeconds(lastSeekStepSeconds)
+                return@runOnMain
+            }
+            val wm = windowManager ?: return@runOnMain
+            val (screenW, screenH) = getScreenSizePx()
+            val widthPx = (screenW * 0.86f).toInt().coerceAtMost((360 * context.resources.displayMetrics.density).toInt())
+            val params = WindowManager.LayoutParams(
+                widthPx,
+                WindowManager.LayoutParams.WRAP_CONTENT,
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                PixelFormat.TRANSLUCENT
+            ).apply {
+                gravity = Gravity.TOP or Gravity.START
+                x = ((screenW - widthPx) / 2).coerceAtLeast(0)
+                y = (screenH * 0.18f).toInt()
+            }
+            val view = QuickToolsOverlayView(
+                context = context,
+                callbacks = object : QuickToolsCallbacks {
+                    override fun onMediaPlayPause() = quickToolsCallbacks.onMediaPlayPause()
+                    override fun onMediaSeekBackward(seconds: Int) = quickToolsCallbacks.onMediaSeekBackward(seconds)
+                    override fun onMediaSeekForward(seconds: Int) = quickToolsCallbacks.onMediaSeekForward(seconds)
+                    override fun onQuickScreenshot() = quickToolsCallbacks.onQuickScreenshot()
+                    override fun onSelectTrackingMode(mode: TrackingMode) = quickToolsCallbacks.onSelectTrackingMode(mode)
+                    override fun onToggleAirMouse() = quickToolsCallbacks.onToggleAirMouse()
+                    override fun onClose() {
+                        hideQuickTools()
+                        quickToolsCallbacks.onClose()
+                    }
+                },
+                onDragBy = { dx, dy ->
+                    params.x = (params.x + dx).coerceIn(0, (screenW - widthPx).coerceAtLeast(0))
+                    params.y = (params.y + dy).coerceIn(0, (screenH - 200).coerceAtLeast(0))
+                    quickToolsView?.let { safeUpdateLayout(it, params) }
+                }
+            )
+            view.updateNowPlaying(lastNowPlaying)
+            view.updateTrackingMode(lastTrackingMode)
+            view.updateAirMouseEnabled(lastAirMouseEnabled)
+            view.updateMediaSeekStepSeconds(lastSeekStepSeconds)
+            try {
+                wm.addView(view, params)
+                quickToolsView = view
+                quickToolsParams = params
+                _isQuickToolsShowing.value = true
+            } catch (_: Throwable) {
+                quickToolsView = null
+                quickToolsParams = null
+            }
+        }
+    }
+
+    fun hideQuickTools() {
+        runOnMain {
+            safeRemoveView(quickToolsView)
+            quickToolsView = null
+            quickToolsParams = null
+            _isQuickToolsShowing.value = false
+        }
+    }
+
+    fun toggleQuickTools(callbacks: QuickToolsCallbacks? = null) {
+        if (_isQuickToolsShowing.value) hideQuickTools() else showQuickTools(callbacks)
+    }
+
+    fun updateQuickToolsNowPlaying(media: MediaNowPlaying) {
+        lastNowPlaying = media
+        runOnMain { quickToolsView?.updateNowPlaying(media) }
+    }
+
+    fun updateQuickToolsTrackingMode(mode: TrackingMode) {
+        lastTrackingMode = mode
+        runOnMain { quickToolsView?.updateTrackingMode(mode) }
+    }
+
+    fun updateQuickToolsAirMouse(enabled: Boolean) {
+        lastAirMouseEnabled = enabled
+        runOnMain { quickToolsView?.updateAirMouseEnabled(enabled) }
+    }
+
+    fun updateQuickToolsSeekStep(seconds: Int) {
+        lastSeekStepSeconds = seconds.coerceIn(5, 30)
+        runOnMain { quickToolsView?.updateMediaSeekStepSeconds(lastSeekStepSeconds) }
     }
 
     fun setAccentColor(color: Int) {
@@ -302,14 +502,22 @@ class OverlayWindowManager(
             safeRemoveView(cursorView)
             safeRemoveView(panelView)
             safeRemoveView(monitorView)
+            safeRemoveView(ringLauncherView)
+            safeRemoveView(quickToolsView)
             cursorView = null
             cursorParams = null
             panelView = null
             panelParams = null
             monitorView = null
             monitorParams = null
+            ringLauncherView = null
+            ringLauncherParams = null
+            quickToolsView = null
+            quickToolsParams = null
             _isShowing.value = false
             _isFloatingMonitorShowing.value = false
+            _isRingLauncherShowing.value = false
+            _isQuickToolsShowing.value = false
         }
     }
 

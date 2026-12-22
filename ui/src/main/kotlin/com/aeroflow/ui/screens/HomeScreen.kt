@@ -69,7 +69,9 @@ import com.aeroflow.ui.AeroFlowUiState
 import com.aeroflow.ui.components.GlassCard
 import com.aeroflow.ui.components.LiveSkeletonCanvas
 import com.aeroflow.ui.components.MetricBadge
+import com.aeroflow.ui.components.NowPlayingMiniBar
 import com.aeroflow.ui.components.SectionHeader
+import com.aeroflow.ui.components.SleepGuardResumeBadge
 import com.aeroflow.ui.components.StatusPill
 import com.aeroflow.ui.components.ToggleRow
 import com.aeroflow.ui.theme.LocalAeroGlass
@@ -149,6 +151,49 @@ fun HomeScreen(
                     icon = Icons.Rounded.Apps,
                     onClick = onNavigateToProfiles
                 )
+            }
+        }
+
+        // Phase 4: Sleep & Away Guard Resume Badge
+        item(key = "sleep_guard_badge") {
+            SleepGuardResumeBadge(
+                state = state.sleepGuardState,
+                onResume = actions::onResumeFromSleepGuard
+            )
+        }
+
+        // Phase 4: Now Playing Mini Bar with accurate ±seek
+        item(key = "now_playing_bar") {
+            NowPlayingMiniBar(
+                nowPlaying = state.mediaNowPlaying,
+                seekStepSeconds = state.settings.mediaSeekStepSeconds,
+                onPlayPause = actions::onMediaPlayPause,
+                onSeekBackward = { actions.onMediaSeekBySeconds(-state.settings.mediaSeekStepSeconds) },
+                onSeekForward = { actions.onMediaSeekBySeconds(state.settings.mediaSeekStepSeconds) },
+                onOpenListenerSettings = actions::onOpenNotificationListenerSettings
+            )
+        }
+
+        // Phase 4: Ring Launcher & Quick Tools triggers
+        item(key = "phase4_quick_triggers") {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                OutlinedButton(
+                    onClick = actions::onOpenRingLauncher,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text("Ring Launcher", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                OutlinedButton(
+                    onClick = actions::onToggleQuickTools,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text("Quick Tools", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
             }
         }
 

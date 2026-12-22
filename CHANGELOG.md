@@ -2,6 +2,19 @@
 
 All notable changes to **AeroFlow** are documented in this file.
 
+## [1.3.0-dev] - 2026-12-22 (Phase 4)
+
+### Changed
+- **License:** Upgraded repository license to verbatim **GNU AGPL-3.0** (`LICENSE`) to match adapted `qpst4/XGesture` components, with full attribution in `THIRD_PARTY_NOTICES.md`.
+
+### Added
+- **XGesture Adaptation & Pro Air Cursor:** Adapted `CursorSpringPhysics` (`DockSpring` + `OneEuroFilter1D` + 150 ms pinch-click freeze + `TrailRingBuffer` + `PointerTapEchoGuard`), 4 `CursorSkin`s (`NEON_RING`, `MINIMAL_DOT`, `PRECISION_CROSSHAIR`, `GLASS_POINTER`), and `AutoHideAndBlacklistPolicy`.
+- **Concentric Ring Launcher & Quick Tools:** Added 8-slice `RingLauncherGeometry` + `RingLauncherOverlayView` (zero draw allocations) and draggable frosted-glass `QuickToolsOverlayView` + `QuickToolsPanelState` (Volume/Brightness, Media Play/Pause/Seek, Screenshot, Tracker switcher, Air Mouse toggle).
+- **Media Session Seek & Vendor Battery Survival:** Added `AeroFlowMediaListenerService` (`BIND_NOTIFICATION_LISTENER_SERVICE`) + `MediaSessionController` (accurate ±5/10/15/30 s seek with `KeyEvent` fallback) and `VendorBatterySurvival` detecting Realme/Oppo/ColorOS, Xiaomi/HyperOS, Vivo, OnePlus, Samsung, and Stock Android.
+- **Sleep Guard & 3s Replay Debugger:** Added `SleepAwayGuard` FSM (4–15 s eye-closure default 6 s + 5 s away timer + one-tap Resume) and RAM-only circular `LandmarkReplayBuffer` (normalized landmarks only, zero video/photos saved).
+- **AMOLED Liquid Glass UI Overhaul:** Added `MessageGlassMaterial`, `GlassSegmentedTabRow`, `NowPlayingMiniBar`, `SleepGuardResumeBadge`, `ReplayDebuggerCard` (with sparkline + one-tap "Tune Threshold"), `VendorBatterySurvivalCard`, `CursorSkinPicker`, Ring Launcher/Quick Tools triggers, and optional GPU blur toggle (OFF by default).
+- **Tests & Docs:** Added unit tests for `:core`, `CursorSpringPhysics`, `RingLauncherGeometry`, `SleepAwayGuard`, `LandmarkReplayBuffer`, `MediaSessionController`, `VendorBatterySurvival`, and DataStore backup validation; updated `docs/RESEARCH.md`, `docs/LIMITATIONS.md`, `README.md`, and `.github/workflows/release.yml`.
+
 ## [1.2.0-dev] - 2026-12-22 (Phase 3)
 
 ### Added

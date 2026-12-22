@@ -240,6 +240,43 @@ class MainViewModel(
                 showBanner(message)
             }
         }
+
+        // Phase 4 state streams
+        _uiState.update {
+            it.copy(
+                vendorBatteryInfo = container.vendorBatteryInfo,
+                notificationListenerGranted = com.aeroflow.accessibility.MediaSessionController
+                    .isListenerAccessGranted(container.appContext)
+            )
+        }
+
+        viewModelScope.launch {
+            container.mediaSessionController.nowPlaying.collect { media ->
+                _uiState.update {
+                    it.copy(
+                        mediaNowPlaying = media,
+                        notificationListenerGranted = media.listenerGranted
+                    )
+                }
+            }
+        }
+
+        viewModelScope.launch {
+            container.gestureEngine.sleepGuardState.collect { guardState ->
+                _uiState.update { it.copy(sleepGuardState = guardState) }
+            }
+        }
+
+        viewModelScope.launch {
+            container.gestureEngine.lastMisfireReason.collect { reason ->
+                _uiState.update {
+                    it.copy(
+                        lastMisfireReason = reason,
+                        replayFrames = container.gestureEngine.getReplaySnapshot()
+                    )
+                }
+            }
+        }
     }
 
     fun refreshPermissions() {
@@ -749,6 +786,123 @@ class MainViewModel(
 
     fun setBlinkMinRefractoryMs(ms: Long) {
         updateSettings { it.copy(blinkMinRefractoryMs = ms.coerceIn(100L, 600L)) }
+    }
+
+    // Phase 4 actions
+    fun mediaPlayPause() {
+        container.mediaSessionController.playPause()
+    }
+
+    fun mediaSeekBySeconds(seconds: Int) {
+        container.mediaSessionController.seekBySeconds(seconds)
+    }
+
+    fun resumeFromSleepGuard() {
+        container.gestureEngine.resumeFromSleepGuard()
+        container.setServicePaused(false)
+        showBanner("Resumed from Sleep Guard.")
+    }
+
+    fun tuneThresholdFromReplay() {
+        updateSettings { s ->
+            val next = (s.minConfidence + 0.05f).coerceIn(0.45f, 0.90f)
+            s.copy(minConfidence = next)
+        }
+        showBanner("Confidence threshold tightened (+0.05) to reduce misfires.")
+    }
+
+    fun refreshReplaySnapshot() {
+        _uiState.update { it.copy(replayFrames = container.gestureEngine.getReplaySnapshot()) }
+    }
+
+    fun clearReplayBuffer() {
+        container.gestureEngine.clearReplayBuffer()
+        _uiState.update { it.copy(replayFrames = emptyList(), lastMisfireReason = null) }
+    }
+
+    fun openUnrestrictedBattery() {
+        val ctx = container.appContext
+        val opened = com.aeroflow.accessibility.VendorBatterySurvival.launchFirstAvailable(
+            ctx,
+            listOf(
+                com.aeroflow.accessibility.VendorBatterySurvival.buildUnrestrictedBatteryIntent(ctx),
+                com.aeroflow.accessibility.VendorBatterySurvival.buildBatteryOptimizationSettingsIntent(),
+                com.aeroflow.accessibility.VendorBatterySurvival.buildAppDetailsIntent(ctx)
+            )
+        )
+        if (!opened) showBanner("Could not open battery settings on this device.")
+    }
+
+    fun openAutostartSettings() {
+        val ctx = container.appContext
+        val opened = com.aeroflow.accessibility.VendorBatterySurvival.launchFirstAvailable(
+            ctx,
+            com.aeroflow.accessibility.VendorBatterySurvival.buildAutostartIntents(ctx)
+        )
+        if (!opened) showBanner("Autostart screen unavailable on this OEM build.")
+    }
+
+    fun openNotificationListenerSettings() {
+        val intent = com.aeroflow.accessibility.MediaSessionController
+            .buildNotificationListenerSettingsIntent()
+        runCatching { container.appContext.startActivity(intent) }
+            .onFailure { showBanner("Could not open Notification Access settings.") }
+    }
+
+    fun openRingLauncher() {
+        if (!container.overlayManager.canDrawOverlays()) {
+            showBanner("Grant 'Display over other apps' permission to launch Ring Launcher.")
+            return
+        }
+        if (container.overlayManager.isRingLauncherShowing.value) {
+            container.overlayManager.hideRingLauncher()
+        } else {
+            container.overlayManager.showRingLauncher(slices = latestSettings.ringLauncherSlices)
+        }
+    }
+
+    fun toggleQuickTools() {
+        if (!container.overlayManager.canDrawOverlays()) {
+            showBanner("Grant 'Display over other apps' permission to open Quick Tools.")
+            return
+        }
+        container.overlayManager.toggleQuickTools()
+    }
+
+    fun selectCursorSkin(skin: com.aeroflow.core.model.CursorSkin) {
+        updateSettings { it.copy(cursorSkin = skin) }
+    }
+
+    fun setOptionalBlurEnabled(enabled: Boolean) {
+        updateSettings { it.copy(optionalBlurEnabled = enabled) }
+    }
+
+    fun setSleepGuardEnabled(enabled: Boolean) {
+        updateSettings { it.copy(sleepGuardEnabled = enabled) }
+    }
+
+    fun setSleepTimeoutMs(ms: Long) {
+        updateSettings { it.copy(sleepEyesClosedTimeoutMs = ms.coerceIn(4000L, 15000L)) }
+    }
+
+    fun setAwayTimeoutMs(ms: Long) {
+        updateSettings { it.copy(awayTimeoutMs = ms.coerceIn(2000L, 30000L)) }
+    }
+
+    fun setAutoHideCursorEnabled(enabled: Boolean) {
+        updateSettings { it.copy(autoHideCursorEnabled = enabled) }
+    }
+
+    fun setMediaSeekStepSeconds(seconds: Int) {
+        updateSettings { it.copy(mediaSeekStepSeconds = seconds.coerceIn(5, 30)) }
+    }
+
+    fun setCursorTrailEnabled(enabled: Boolean) {
+        updateSettings { it.copy(cursorTrailEnabled = enabled) }
+    }
+
+    fun setCursorTrailHighDetail(enabled: Boolean) {
+        updateSettings { it.copy(cursorTrailHighDetail = enabled) }
     }
 
     fun showBanner(message: String) {

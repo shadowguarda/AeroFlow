@@ -53,12 +53,15 @@ import com.aeroflow.core.model.PerformancePreset
 import com.aeroflow.core.model.ThemeMode
 import com.aeroflow.ui.AeroFlowUiActions
 import com.aeroflow.ui.AeroFlowUiState
+import com.aeroflow.ui.components.CursorSkinPicker
 import com.aeroflow.ui.components.GlassCard
 import com.aeroflow.ui.components.LabeledSliderRow
 import com.aeroflow.ui.components.MetricBadge
+import com.aeroflow.ui.components.ReplayDebuggerCard
 import com.aeroflow.ui.components.SectionHeader
 import com.aeroflow.ui.components.StatusPill
 import com.aeroflow.ui.components.ToggleRow
+import com.aeroflow.ui.components.VendorBatterySurvivalCard
 import com.aeroflow.ui.theme.LocalAeroGlass
 
 @Composable
@@ -613,8 +616,93 @@ fun SettingsScreen(
             }
         }
 
+        // Phase 4: Pro Air Cursor & Glass Effects
+        item(key = "phase4_cursor_glass") {
+            GlassCard {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    SectionHeader(title = "Pro Air Cursor & Effects")
+                    CursorSkinPicker(
+                        selectedSkin = settings.cursorSkin,
+                        onSelectSkin = actions::onSelectCursorSkin
+                    )
+                    ToggleRow(
+                        label = "Cursor Swipe Trail",
+                        subtitle = "Lightweight fading ribbon behind the Air Cursor",
+                        checked = settings.cursorTrailEnabled,
+                        onCheckedChange = actions::onToggleCursorTrail
+                    )
+                    ToggleRow(
+                        label = "Auto-Hide Idle Cursor",
+                        subtitle = "Hide cursor after inactivity, lock screen, or keyboard open",
+                        checked = settings.autoHideCursorEnabled,
+                        onCheckedChange = actions::onToggleAutoHideCursor
+                    )
+                    ToggleRow(
+                        label = "Optional GPU Blur",
+                        subtitle = "Off by default to keep mid-range GPUs cool & battery lean",
+                        checked = settings.optionalBlurEnabled,
+                        onCheckedChange = actions::onToggleOptionalBlur
+                    )
+                    LabeledSliderRow(
+                        label = "Media Seek Step",
+                        valueText = "${settings.mediaSeekStepSeconds}s",
+                        value = settings.mediaSeekStepSeconds.toFloat(),
+                        valueRange = 5f..30f,
+                        onValueChange = { raw ->
+                            val snapped = ((raw / 5f).toInt() * 5).coerceIn(5, 30)
+                            actions.onSetMediaSeekStepSeconds(snapped)
+                        }
+                    )
+                }
+            }
+        }
+
+        // Phase 4: Sleep & Away Auto-Pause Guard
+        item(key = "phase4_sleep_guard") {
+            GlassCard {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SectionHeader(title = "Sleep & Away Guard")
+                    ToggleRow(
+                        label = "Auto-Pause on Closed Eyes / Away",
+                        subtitle = "Uses eye-closure blendshapes & away timer to pause tracking",
+                        checked = settings.sleepGuardEnabled,
+                        onCheckedChange = actions::onToggleSleepGuard
+                    )
+                    LabeledSliderRow(
+                        label = "Eyes-Closed Timeout",
+                        valueText = "${settings.sleepEyesClosedTimeoutMs / 1000}s",
+                        value = (settings.sleepEyesClosedTimeoutMs / 1000f),
+                        valueRange = 4f..15f,
+                        onValueChange = { raw ->
+                            actions.onSetSleepTimeoutMs(raw.toLong().coerceIn(4L, 15L) * 1000L)
+                        }
+                    )
+                }
+            }
+        }
+
+        // Phase 4: 3-Second RAM-only Landmark Replay Debugger
+        item(key = "phase4_replay_debugger") {
+            ReplayDebuggerCard(
+                frames = state.replayFrames,
+                misfireReason = state.lastMisfireReason,
+                onTuneThreshold = actions::onTuneThresholdFromReplay
+            )
+        }
+
+        // Phase 4: Vendor Battery Survival
+        state.vendorBatteryInfo?.let { batteryInfo ->
+            item(key = "phase4_vendor_battery") {
+                VendorBatterySurvivalCard(
+                    info = batteryInfo,
+                    onOpenUnrestrictedBattery = actions::onOpenUnrestrictedBattery,
+                    onOpenAutostart = actions::onOpenAutostartSettings
+                )
+            }
+        }
+
         // Privacy Notice
-        item {
+        item(key = "privacy_notice") {
             GlassCard {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,

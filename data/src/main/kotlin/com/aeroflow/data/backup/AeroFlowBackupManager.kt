@@ -175,6 +175,21 @@ object AeroFlowBackupManager {
         if (s.smartScrollConfig.deadZone !in 0f..0.5f) {
             return "Invalid smartScroll deadZone: ${s.smartScrollConfig.deadZone}"
         }
+        if (s.sleepEyesClosedTimeoutMs !in 4000L..15000L) {
+            return "Invalid sleepEyesClosedTimeoutMs: ${s.sleepEyesClosedTimeoutMs} (expected 4000..15000)"
+        }
+        if (s.awayTimeoutMs !in 2000L..30000L) {
+            return "Invalid awayTimeoutMs: ${s.awayTimeoutMs} (expected 2000..30000)"
+        }
+        if (s.autoHideCursorTimeoutMs !in 500L..60000L) {
+            return "Invalid autoHideCursorTimeoutMs: ${s.autoHideCursorTimeoutMs} (expected 500..60000)"
+        }
+        if (s.mediaSeekStepSeconds !in 5..30) {
+            return "Invalid mediaSeekStepSeconds: ${s.mediaSeekStepSeconds} (expected 5..30)"
+        }
+        if (s.ringLauncherSlices.size !in 1..12) {
+            return "Invalid ringLauncherSlices count: ${s.ringLauncherSlices.size} (expected 1..12)"
+        }
         return null
     }
 

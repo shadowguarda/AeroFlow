@@ -90,9 +90,17 @@ For release signing via environment variables or Gradle properties (`KEYSTORE_PA
 - **Display over other apps** (`SYSTEM_ALERT_WINDOW`): Optional, enables the Air Mouse cursor and floating control panel.
 - **Notifications** (`POST_NOTIFICATIONS`): Required on Android 13+ for the ongoing camera privacy notification.
 - **Modify System Settings** (`WRITE_SETTINGS`): Optional, used only for brightness actions.
+- **Notification Access** (`BIND_NOTIFICATION_LISTENER_SERVICE`): Optional, enables accurate Media Session metadata & ±5/10/15/30 s seek (falls back to standard `KeyEvent` media buttons if not granted).
+
+## Phase 4 Highlights
+- **Direct `qpst4/XGesture` Adaptation (AGPL-3.0):** Concentric 8-slice Ring Launcher, spring-damped Pro Air Cursor (4 skins, One-Euro filter, 150 ms pinch-click freeze, trail ring buffer, echo guard), and draggable Quick Tools frosted-glass panel.
+- **Media Automation & OEM Survival:** `AeroFlowMediaListenerService` + `MediaSessionController` seek fallback and `VendorBatterySurvival` one-tap battery/autostart intents (Realme/Oppo/ColorOS, Xiaomi/HyperOS, Vivo, OnePlus, Samsung, Stock).
+- **Sleep Guard & 3s Replay Debugger:** Eye-closure & away auto-pause FSM with one-tap Resume, plus RAM-only normalized landmark replay buffer (zero video/photos saved).
+- **AMOLED Liquid Glass UI:** Pure `#000000` base, subtle top-edge glass borders, `#8B5CF6` & `#38BDF8` accents, `NowPlayingMiniBar`, `CursorSkinPicker`, optional GPU blur (OFF by default).
 
 ## Documentation
 
+- [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) — Attribution for adapted `qpst4/XGesture` files & dependencies
 - [docs/RESEARCH.md](docs/RESEARCH.md) — Reference repository analysis and MediaPipe patterns
 - [docs/LIMITATIONS.md](docs/LIMITATIONS.md) — Honest Android OS and hardware limitations
 - [docs/SIGNING.md](docs/SIGNING.md) — Release signing and GitHub Secrets guide
@@ -101,4 +109,4 @@ For release signing via environment variables or Gradle properties (`KEYSTORE_PA
 
 ## License
 
-Licensed under the [Apache License 2.0](LICENSE).
+Licensed under the [GNU Affero General Public License v3.0 (AGPL-3.0)](LICENSE). See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for adapted third-party components.

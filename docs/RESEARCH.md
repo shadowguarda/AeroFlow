@@ -13,7 +13,7 @@ This document records the technical research conducted before finalizing AeroFlo
 | [`Serg1o2/GestureControl`](https://github.com/Serg1o2/GestureControl) | Kotlin | MIT | 1 / 0 | 26 / 35 / 35 | CameraX 1.4.1, MediaPipe `tasks-vision:0.10.20`, LiteRT 1.4.2, Compose BOM 2024.12.01, Hilt 2.53.1, Room 2.6.1 | 2026-10-24 |
 | [`ayxse/MotionScroll`](https://github.com/ayxse/MotionScroll) | Kotlin | Apache-2.0 | 29 / 1 | 24 / 34 / 34 | CameraX, ML Kit Face Detection, Compose BOM 2023.10.01 | 2026-11-24 |
 
-> **License note:** `bareqmaher-arch/Air-Gesture-Mobile` has **no license file** (`NONE`). AeroFlow does not copy or derive code from it. All other surveyed repos use MIT or Apache-2.0; AeroFlow itself is licensed under **Apache-2.0** (`LICENSE`). `Serg1o2/GestureControl` additionally licenses its trained models separately under CC BY-SA 4.0 / CC BY 4.0 (`LICENSE-MODELS.md`).
+> **License note:** `bareqmaher-arch/Air-Gesture-Mobile` has **no license file** (`NONE`). AeroFlow does not copy or derive code from it. The initial surveyed repos use MIT or Apache-2.0 (`Serg1o2/GestureControl` additionally licenses its trained models separately under CC BY-SA 4.0 / CC BY 4.0 in `LICENSE-MODELS.md`). In Phase 4, AeroFlow adapted code and patterns from [`qpst4/XGesture`](https://github.com/qpst4/XGesture) (**AGPL-3.0**), so AeroFlow transitioned from Apache-2.0 (Phases 1–3) to **AGPL-3.0** (`LICENSE`). See [`THIRD_PARTY_NOTICES.md`](../THIRD_PARTY_NOTICES.md).
 
 ### Per-Repository Architecture Notes
 
@@ -166,3 +166,30 @@ Combined offline bundle size: **`17,355,447` bytes (~16.55 MiB)**.
 - **Android Quick Settings `TileService`:** `https://developer.android.com/develop/ui/views/quicksettings-tiles` — provides one-tap tracking toggle/mode cycling directly from the Quick Settings shade (`BIND_QUICK_SETTINGS_TILE`).
 
 See [`PHASE3_ARCHITECTURE.md`](PHASE3_ARCHITECTURE.md) for the multi-modal `TrackerRouter`, shared CameraX stream, and unified Movement Catcher pipeline design.
+
+---
+
+## 6. Phase 4 Research Notes (`qpst4/XGesture` Adaptation & Glass UI)
+
+Phase 4 inspected 13 Kotlin/Compose files from [`qpst4/XGesture`](https://github.com/qpst4/XGesture) (commit `4a9e8e16bc5a7e2bea10947d7c7f4f8b860acf8d`, **AGPL-3.0**) and adapted only public-API math, physics, overlay rendering, and contrast-safe UI patterns (zero Shizuku/root helpers ported; full attribution in [`THIRD_PARTY_NOTICES.md`](../THIRD_PARTY_NOTICES.md)).
+
+### Key Technical Findings
+
+- **Analytical Spring Physics (`DockSpring.kt`, `OverlayFloatSpringMotion.kt`):**
+  - Closed-form critically-damped and underdamped harmonic oscillator integrators remain unconditionally stable across frame-rate drops and jank spikes (`dt >= 0`), unlike explicit Euler integration.
+  - Driving analytical springs from Android's `Choreographer.FrameCallback` avoids pulling Compose `AndroidUiDispatcher` / animation dependencies into View-based `:overlay` windows while matching crisp snap feel (`SNAP_STIFFNESS = 3000f`, equivalent `omega ≈ 54.8 rad/s`) plus asymptotic `rubberBandFold` overshoot and a `PointerTapEchoGuard` (200 ms absorption window switched to monotonic `SystemClock.uptimeMillis()`).
+- **Concentric Radial Ring Launcher (`FloatingPointerRadialMenu.kt`, `CornerRadialMenuGeometry.kt`, `RingAutoSelectTracker.kt`, `RingLauncherRenderer.kt`):**
+  - 8-sector polar hit-testing measured clockwise from 12 o'clock (`atan2(dx, -dy)`) maps directly to AeroFlow's 8 default `RingSliceAction` slices.
+  - Outer-to-inner overlap hit-test priority with `1.35f` (`1.55f` in edit mode) hit-slop multipliers and `revealProgress` center interpolation keeps overlapping layers predictable during reveal animations.
+  - A one-way squared-distance origin latch (`RingAutoSelectTracker`) compares against the summon origin rather than the clamped edge anchor, preventing edge clamping from shrinking slop tolerance.
+  - Two-pass drawing renders the highlighted slot on top (`SELECTION_SCALE = 1.18f`). Unlike the upstream renderer (which allocates `Paint`, `RectF`, `TextPaint`, and `Path` inside draw loops), AeroFlow hoists all draw objects to instance fields for **zero allocations in `onDraw`**.
+- **Contrast-Safe Glass Material Luminance Ramp (`MessageGlassMaterial.kt`):**
+  - Enforcing a minimum tint alpha floor (`MIN_TINT_ALPHA = 0.55f`) keeps text readable (~4.5:1+ contrast) over translucent surfaces even when local opacity is lowered.
+  - Using **fully opaque luminance-ramped text colors** (dark mode: primary `0xFFF7F7FA`, secondary `0xFFE6E6EB`, muted `0xFFC9C9D0`) avoids the muddy appearance of semi-transparent text over glass.
+  - Clamping corner radii to `heightPx / 2f` prevents elliptical distortion on compact pills and mini-bars.
+- **Optional Blur GPU Cost & 3-Tier Fallback (`MiuixGlassSegmentedTabRow.kt`, `OhoQuickToolsPanel.kt`):**
+  - Real-time backdrop blur increases GPU fill-rate and memory bandwidth cost on mid-range SoCs (e.g., Helio G85 / Mali-G52 MC2). Optional blur is therefore **OFF by default**, falling back cleanly to solid/translucent AMOLED dark glass (`0xE62D2D30`-style white-on-dark guarantee, never a light surface behind white icons).
+  - Replicating the 3-tier progressive fallback (`scrollable` → `glass` gated on `contentUnderBar` → solid contour) avoids adding the external `miuix` KMP dependency.
+- **HWUI Self-Sampling Hazard:**
+  - Passing a full-screen backdrop that contains the glass bar itself into a blur sampler creates infinite render-tree recursion and HWUI stack-overflow crashes. Any glass/blur surface must sample strictly from a **bar-excluded content layer**.
+

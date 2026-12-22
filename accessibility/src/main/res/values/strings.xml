@@ -2,4 +2,6 @@
 <resources>
     <string name="aeroflow_accessibility_service_label">AeroFlow Air Gesture Control</string>
     <string name="aeroflow_accessibility_service_description">Executes touchless air gestures (scroll, swipe, tap, back, home, recents) on your behalf and detects the active app to switch gesture profiles. AeroFlow does not read screen content or transmit any data.</string>
+    <string name="aeroflow_media_listener_service_label">AeroFlow Media Session Control</string>
+    <string name="aeroflow_media_listener_service_description">Used exclusively to bind active media playback sessions for accurate play/pause, skip, and seek gestures. AeroFlow never reads, stores, or transmits notification text, titles, or messages.</string>
 </resources>

@@ -36,14 +36,14 @@ import androidx.compose.ui.unit.dp
 import com.aeroflow.ui.theme.LocalAeroGlass
 
 /**
- * Lightweight Liquid Glass-style card using translucent gradients and a 1dp luminous hairline border.
- * Avoids heavy RenderEffect blur to stay silky smooth on Helio G85 GPUs.
+ * Lightweight Liquid Glass-style card using translucent gradients, a 1dp luminous top-edge hairline
+ * border, and an optional subtle top ambient glow. Zero GPU blur overhead when optionalBlurEnabled is false.
  */
 @Composable
 fun GlassCard(
     modifier: Modifier = Modifier,
     highlighted: Boolean = false,
-    cornerRadius: Dp = 20.dp,
+    cornerRadius: Dp = 22.dp,
     onClick: (() -> Unit)? = null,
     contentPadding: Dp = 16.dp,
     content: @Composable ColumnScope.() -> Unit
@@ -53,9 +53,9 @@ fun GlassCard(
     val borderBrush = if (highlighted) {
         Brush.verticalGradient(
             colors = listOf(
-                glass.ambientBlue.copy(alpha = 0.72f),
-                glass.ambientPurple.copy(alpha = 0.42f),
-                glass.cardBorder
+                glass.ambientBlue.copy(alpha = 0.85f),
+                glass.ambientPurple.copy(alpha = 0.50f),
+                glass.cardBorder.copy(alpha = 0.18f)
             )
         )
     } else {
@@ -63,13 +63,23 @@ fun GlassCard(
             colors = listOf(
                 glass.cardHighlightTop,
                 glass.cardBorder,
-                glass.cardBorder.copy(alpha = 0.1f)
+                glass.cardBorder.copy(alpha = 0.08f)
             )
         )
     }
-    val bgBrush = Brush.verticalGradient(
-        colors = listOf(glass.cardTop, glass.cardBottom)
-    )
+    val bgBrush = if (highlighted && glass.isDark) {
+        Brush.verticalGradient(
+            colors = listOf(
+                Color(0xF0171A2B),
+                glass.cardTop,
+                glass.cardBottom
+            )
+        )
+    } else {
+        Brush.verticalGradient(
+            colors = listOf(glass.cardTop, glass.cardBottom)
+        )
+    }
 
     val clickableModifier = if (onClick != null) {
         Modifier.clickable(onClick = onClick)
@@ -104,8 +114,14 @@ fun StatusPill(
     Row(
         modifier = modifier
             .clip(shape)
-            .background(tint.copy(alpha = if (glass.isDark) 0.16f else 0.12f))
-            .border(1.dp, tint.copy(alpha = 0.45f), shape)
+            .background(tint.copy(alpha = if (glass.isDark) 0.14f else 0.11f))
+            .border(
+                width = 1.dp,
+                brush = Brush.verticalGradient(
+                    listOf(tint.copy(alpha = 0.6f), tint.copy(alpha = 0.25f))
+                ),
+                shape = shape
+            )
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
             .padding(horizontal = 10.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -145,13 +161,19 @@ fun MetricBadge(
     accent: Color = MaterialTheme.colorScheme.primary
 ) {
     val glass = LocalAeroGlass.current
-    val shape = RoundedCornerShape(12.dp)
+    val shape = RoundedCornerShape(14.dp)
     Column(
         modifier = modifier
             .clip(shape)
             .background(glass.pillBackground)
-            .border(1.dp, glass.cardBorder, shape)
-            .padding(horizontal = 10.dp, vertical = 7.dp),
+            .border(
+                width = 1.dp,
+                brush = Brush.verticalGradient(
+                    listOf(glass.cardHighlightTop.copy(alpha = 0.24f), glass.cardBorder.copy(alpha = 0.1f))
+                ),
+                shape = shape
+            )
+            .padding(horizontal = 11.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp)
     ) {
         Text(
@@ -183,7 +205,7 @@ fun SectionHeader(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
-        Column(modifier = Modifier.weight(1f)) {
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
             Text(
                 text = title,
                 style = MaterialTheme.typography.titleMedium,
@@ -217,22 +239,32 @@ fun ToggleRow(
     Row(
         modifier = modifier
             .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
             .clickable { onCheckedChange(!checked) }
-            .padding(vertical = 6.dp),
+            .padding(vertical = 7.dp, horizontal = 2.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (icon != null) {
+            val iconShape = RoundedCornerShape(11.dp)
             Box(
                 modifier = Modifier
-                    .size(34.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)),
+                    .size(36.dp)
+                    .clip(iconShape)
+                    .background(
+                        Brush.linearGradient(
+                            listOf(
+                                glass.ambientPurple.copy(alpha = 0.2f),
+                                glass.ambientBlue.copy(alpha = 0.16f)
+                            )
+                        )
+                    )
+                    .border(1.dp, glass.cardBorder, iconShape),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = icon,
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
+                    tint = if (checked) glass.ambientBlue else MaterialTheme.colorScheme.primary,
                     modifier = Modifier.size(18.dp)
                 )
             }

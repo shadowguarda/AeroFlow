@@ -91,3 +91,24 @@ AeroFlow is built strictly with public Android APIs (no root, no Xposed, no hidd
 - **Floating camera preview overlays (`SYSTEM_ALERT_WINDOW`):**
   - Displaying a live floating mini-monitor above other apps requires `SYSTEM_ALERT_WINDOW` and consumes additional GPU composition bandwidth on top of the active foreground app.
   - Some secure/banking apps and Android 12+ untrusted-touch protections may obscure, hide, or block touches passing behind overlays. Use the smallest comfortable mini-monitor size or disable it once gestures are calibrated.
+
+## 9. Phase 4 Overlay, Media, Battery & Safety Guard Limitations
+
+- **`NotificationListenerService` access & `MediaSession` seek reliability:**
+  - Accurate ±5/10/15/30 s seek forward/backward requires `AeroFlowMediaListenerService` (`BIND_NOTIFICATION_LISTENER_SERVICE`). Users must explicitly grant **Notification Access** in System Settings.
+  - Because `NotificationListenerService` exposes active notification metadata at the OS level, AeroFlow displays a plain-language privacy disclosure before requesting access and reads only active `MediaSession` playback state/metadata locally on-device (no `INTERNET` permission).
+  - If Notification Access is **not** granted, AeroFlow falls back to `AudioManager.dispatchMediaKeyEvent` (`KeyEvent` media buttons), which cannot perform exact timestamp seeks on most players.
+  - Even with Notification Access granted, some media apps do not publish `PlaybackState.ACTION_SEEK_TO` or expose accurate position/duration fields (e.g., live streams, certain web players, or DRM-restricted apps), so seek actions may be ignored or clamped by the target app.
+- **OEM background battery restrictions (best-effort vendor intents):**
+  - Aggressive background task managers on **Realme/Oppo (ColorOS)**, **Xiaomi/Redmi/POCO (MIUI/HyperOS)**, **Vivo (Funtouch/OriginOS)**, **OnePlus (OxygenOS)**, and **Samsung (One UI)** can kill long-running foreground services and revoke accessibility bindings despite `foregroundServiceType="camera"`.
+  - Vendor-specific *Autostart* / *Unrestricted Battery* Settings intents vary across OEM ROM versions, regions, and Android releases, and may be renamed or removed without warning. AeroFlow's `VendorBatterySurvival` helper therefore treats vendor intents as **best-effort**, falling back gracefully to standard Android App Info / Battery Optimization settings when an intent cannot be resolved.
+- **Optional real-time blur GPU cost (OFF by default):**
+  - Real-time backdrop blur (e.g., `RenderEffect` / shader sampling) adds measurable GPU fill-rate and memory bandwidth overhead on mid-range hardware such as the **MediaTek Helio G85 (Mali-G52 MC2)**, especially when layered above live video or CameraX previews.
+  - Optional blur is **OFF by default** in AeroFlow. The default rendering path uses a contrast-safe translucent AMOLED glass fallback (`#000000` base with translucent dark surfaces, `MIN_TINT_ALPHA = 0.55f`, and subtle specular top-edge borders) so UI responsiveness and battery life remain predictable.
+  - Glass/blur surfaces must also guard against **HWUI self-sampling recursion** (sampling a backdrop that contains the glass view itself), which can crash the render thread.
+- **Sleep & Away Guard limitations:**
+  - `SleepAwayGuard` relies on front-camera `FaceLandmarker` eye-closure blendshapes and face presence detection. Accuracy depends heavily on ambient lighting, camera angle, eyewear glare, hats, distance, and unobstructed front-camera visibility.
+  - It is a **convenience auto-pause feature only**—**not** a medical, drowsiness-detection, or driver/safety-critical system, and carries no medical or safety guarantees.
+- **No Shizuku or root features ported:**
+  - Although `qpst4/XGesture` includes Shizuku/root-backed quick tools (e.g., privileged system toggles and mobile-data controls), AeroFlow **does not** port or support any Shizuku, root, ADB-privileged, or hidden-API features. All Phase 4 tools operate strictly within public Android APIs.
+

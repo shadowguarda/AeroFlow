@@ -101,7 +101,8 @@ jobs:
 
             - **Installable APK:** `AeroFlow-debug.apk` (ready to install via `adb install -r AeroFlow-debug.apk` or directly on Android 9+ / API 28+).
             - **Release APK:** `AeroFlow-release.apk` (when signing secrets are configured) or `AeroFlow-release-unsigned.apk` (requires signing before install).
-            - **Privacy:** Zero `INTERNET` permission — 100% on-device MediaPipe hand tracking.
+            - **Privacy:** Zero `INTERNET` permission — 100% on-device MediaPipe hand, head, face, and pose tracking.
+            - **License:** GNU AGPL-3.0 (see `LICENSE` and `THIRD_PARTY_NOTICES.md`).
           files: |
             release-assets/*
         env:

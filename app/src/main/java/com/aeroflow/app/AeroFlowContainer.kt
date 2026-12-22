@@ -5,10 +5,15 @@ import android.content.Intent
 import androidx.camera.core.Preview
 import androidx.lifecycle.LifecycleOwner
 import com.aeroflow.accessibility.AeroFlowActionDispatcher
+import com.aeroflow.accessibility.MediaSessionController
 import com.aeroflow.accessibility.ServiceBridge
+import com.aeroflow.accessibility.VendorBatterySurvival
 import com.aeroflow.camera.CameraXHandTracker
+import com.aeroflow.core.model.ActionConfig
+import com.aeroflow.core.model.ActionType
 import com.aeroflow.core.model.AppSettings
 import com.aeroflow.core.model.TrackingMode
+import com.aeroflow.core.model.VendorBatteryInfo
 import com.aeroflow.data.backup.AeroFlowBackupManager
 import com.aeroflow.data.db.AeroFlowDatabase
 import com.aeroflow.data.db.GestureHistoryRepository
@@ -20,6 +25,7 @@ import com.aeroflow.gesture.custom.GestureTemplateBuilder
 import com.aeroflow.overlay.AeroFlowTileBridge
 import com.aeroflow.overlay.FloatingControlPanelView
 import com.aeroflow.overlay.OverlayWindowManager
+import com.aeroflow.overlay.QuickToolsCallbacks
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -162,6 +168,10 @@ class AeroFlowContainer(context: Context) {
         }
     )
 
+    // Phase 4: Media session controller & OEM battery survival info (:accessibility)
+    val mediaSessionController: MediaSessionController = MediaSessionController(appContext)
+    val vendorBatteryInfo: VendorBatteryInfo = VendorBatterySurvival.detect()
+
     // Action dispatcher (:accessibility) wired into OverlayWindowManager's Air Mouse cursor
     val actionDispatcher: AeroFlowActionDispatcher = AeroFlowActionDispatcher(
         context = appContext,
@@ -173,6 +183,28 @@ class AeroFlowContainer(context: Context) {
         },
         onStatusMessage = { msg ->
             emitStatusMessage(msg)
+        },
+        mediaSessionController = mediaSessionController,
+        mediaSeekStepSecondsProvider = { cachedSettings.mediaSeekStepSeconds },
+        onOpenRingLauncher = {
+            if (overlayManager.isRingLauncherShowing.value) {
+                overlayManager.hideRingLauncher()
+            } else {
+                overlayManager.showRingLauncher(slices = cachedSettings.ringLauncherSlices)
+            }
+        },
+        onOpenQuickTools = {
+            overlayManager.toggleQuickTools()
+        },
+        onToggleAirMouse = {
+            appScope.launch {
+                settingsRepository.updateSettings { s -> s.copy(airMouseEnabled = !s.airMouseEnabled) }
+            }
+        },
+        onSleepGuardResume = {
+            gestureEngine.resumeFromSleepGuard()
+            setServicePaused(false)
+            emitStatusMessage("Resumed from Sleep Guard")
         }
     )
 
@@ -214,8 +246,44 @@ class AeroFlowContainer(context: Context) {
             }
         )
 
+        overlayManager.setQuickToolsCallbacks(
+            object : QuickToolsCallbacks {
+                override fun onMediaPlayPause() {
+                    mediaSessionController.playPause()
+                }
+                override fun onMediaSeekBackward(seconds: Int) {
+                    mediaSessionController.seekBySeconds(-seconds)
+                }
+                override fun onMediaSeekForward(seconds: Int) {
+                    mediaSessionController.seekBySeconds(seconds)
+                }
+                override fun onQuickScreenshot() {
+                    appScope.launch {
+                        actionDispatcher.dispatch(ActionConfig(actionType = ActionType.SCREENSHOT))
+                    }
+                }
+                override fun onSelectTrackingMode(mode: TrackingMode) {
+                    appScope.launch {
+                        settingsRepository.updateSettings { it.copy(trackingMode = mode) }
+                    }
+                }
+                override fun onToggleAirMouse() {
+                    appScope.launch {
+                        settingsRepository.updateSettings { it.copy(airMouseEnabled = !it.airMouseEnabled) }
+                    }
+                }
+            }
+        )
+
         AeroFlowTileBridge.toggleCallback = {
             toggleMasterFromExternal()
+        }
+
+        // Mirror active MediaSession metadata to QuickTools overlay
+        appScope.launch {
+            mediaSessionController.nowPlaying.collect { media ->
+                overlayManager.updateQuickToolsNowPlaying(media)
+            }
         }
 
         // Keep cached settings + engines + overlay + Quick Settings Tile synced with DataStore
@@ -226,6 +294,12 @@ class AeroFlowContainer(context: Context) {
                 actionDispatcher.updateSmartScrollConfig(settings.smartScrollConfig)
                 overlayManager.setAccentColor(settings.accentColor.hex.toInt())
                 overlayManager.setHapticsEnabled(settings.hapticsEnabled)
+                overlayManager.setCursorSkin(settings.cursorSkin)
+                overlayManager.setCursorTrailEnabled(settings.cursorTrailEnabled)
+                overlayManager.setRingSlices(settings.ringLauncherSlices)
+                overlayManager.updateQuickToolsTrackingMode(settings.trackingMode)
+                overlayManager.updateQuickToolsAirMouse(settings.airMouseEnabled)
+                overlayManager.updateQuickToolsSeekStep(settings.mediaSeekStepSeconds)
                 overlayManager.updateTrackerModeShortCode(settings.trackingMode.shortCode)
                 overlayManager.setFloatingMonitorOpacity(settings.floatingMonitorOpacity)
                 overlayManager.setFloatingMonitorSize(settings.floatingMonitorSizeIndex)

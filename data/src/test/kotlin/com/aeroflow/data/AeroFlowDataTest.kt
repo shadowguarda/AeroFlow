@@ -258,4 +258,124 @@ class AeroFlowDataTest {
         assertEquals(settings, backup.appSettings)
         assertEquals(com.aeroflow.core.model.TrackingMode.HEAD, backup.profiles.first().preferredTrackingMode)
     }
+
+    @Test
+    fun `phase 4 settings round-trip cleanly`() {
+        val customSlices = com.aeroflow.core.model.defaultRingSlices().take(6)
+        val settings = AppSettings(
+            cursorSkin = com.aeroflow.core.model.CursorSkin.GLASS_POINTER,
+            optionalBlurEnabled = true,
+            sleepGuardEnabled = true,
+            sleepEyesClosedTimeoutMs = 9000L,
+            awayTimeoutMs = 12000L,
+            autoHideCursorEnabled = true,
+            autoHideCursorTimeoutMs = 6000L,
+            excludedPackages = listOf("com.example.bank", "com.example.camera"),
+            mediaSeekStepSeconds = 15,
+            ringLauncherSlices = customSlices,
+            cursorTrailEnabled = true,
+            cursorTrailHighDetail = true
+        )
+        val json = AeroFlowBackupManager.exportToJson(settings = settings)
+        val parsed = AeroFlowBackupManager.parseAndValidate(json)
+        assertTrue("Expected Success, got $parsed", parsed.isSuccess)
+        val restored = parsed.getOrNull()!!.appSettings!!
+        assertEquals(settings, restored)
+    }
+
+    @Test
+    fun `phase 4 out of range settings are rejected`() {
+        assertTrue(
+            AeroFlowBackupManager.parseAndValidate(
+                AeroFlowBackupManager.exportToJson(settings = AppSettings(sleepEyesClosedTimeoutMs = 3999L))
+            ).isError
+        )
+        assertTrue(
+            AeroFlowBackupManager.parseAndValidate(
+                AeroFlowBackupManager.exportToJson(settings = AppSettings(sleepEyesClosedTimeoutMs = 15001L))
+            ).isError
+        )
+        assertTrue(
+            AeroFlowBackupManager.parseAndValidate(
+                AeroFlowBackupManager.exportToJson(settings = AppSettings(awayTimeoutMs = 1999L))
+            ).isError
+        )
+        assertTrue(
+            AeroFlowBackupManager.parseAndValidate(
+                AeroFlowBackupManager.exportToJson(settings = AppSettings(awayTimeoutMs = 30001L))
+            ).isError
+        )
+        assertTrue(
+            AeroFlowBackupManager.parseAndValidate(
+                AeroFlowBackupManager.exportToJson(settings = AppSettings(autoHideCursorTimeoutMs = 499L))
+            ).isError
+        )
+        assertTrue(
+            AeroFlowBackupManager.parseAndValidate(
+                AeroFlowBackupManager.exportToJson(settings = AppSettings(autoHideCursorTimeoutMs = 60001L))
+            ).isError
+        )
+        assertTrue(
+            AeroFlowBackupManager.parseAndValidate(
+                AeroFlowBackupManager.exportToJson(settings = AppSettings(mediaSeekStepSeconds = 4))
+            ).isError
+        )
+        assertTrue(
+            AeroFlowBackupManager.parseAndValidate(
+                AeroFlowBackupManager.exportToJson(settings = AppSettings(mediaSeekStepSeconds = 31))
+            ).isError
+        )
+        assertTrue(
+            AeroFlowBackupManager.parseAndValidate(
+                AeroFlowBackupManager.exportToJson(settings = AppSettings(ringLauncherSlices = emptyList()))
+            ).isError
+        )
+        val thirteenSlices = (0 until 13).map { idx ->
+            com.aeroflow.core.model.RingSliceAction(
+                index = idx,
+                label = "S$idx",
+                actionType = ActionType.HOME,
+                iconKey = "home"
+            )
+        }
+        assertTrue(
+            AeroFlowBackupManager.parseAndValidate(
+                AeroFlowBackupManager.exportToJson(settings = AppSettings(ringLauncherSlices = thirteenSlices))
+            ).isError
+        )
+    }
+
+    @Test
+    fun `legacy backup JSON without Phase 4 fields defaults cleanly`() {
+        val legacyJson = """
+            {
+              "schemaVersion": 1,
+              "exportedAtMs": 1700000000000,
+              "appSettings": {
+                "masterEnabled": true,
+                "performancePreset": "BALANCED",
+                "themeMode": "DARK",
+                "accentColor": "CYAN",
+                "trackingMode": "HAND"
+              },
+              "customGestures": [],
+              "profiles": []
+            }
+        """.trimIndent()
+        val parsed = AeroFlowBackupManager.parseAndValidate(legacyJson)
+        assertTrue("Expected Success for legacy JSON, got $parsed", parsed.isSuccess)
+        val restored = parsed.getOrNull()!!.appSettings!!
+        assertEquals(com.aeroflow.core.model.CursorSkin.NEON_RING, restored.cursorSkin)
+        assertFalse(restored.optionalBlurEnabled)
+        assertTrue(restored.sleepGuardEnabled)
+        assertEquals(6000L, restored.sleepEyesClosedTimeoutMs)
+        assertEquals(5000L, restored.awayTimeoutMs)
+        assertTrue(restored.autoHideCursorEnabled)
+        assertEquals(4000L, restored.autoHideCursorTimeoutMs)
+        assertTrue(restored.excludedPackages.isEmpty())
+        assertEquals(10, restored.mediaSeekStepSeconds)
+        assertEquals(8, restored.ringLauncherSlices.size)
+        assertTrue(restored.cursorTrailEnabled)
+        assertFalse(restored.cursorTrailHighDetail)
+    }
 }

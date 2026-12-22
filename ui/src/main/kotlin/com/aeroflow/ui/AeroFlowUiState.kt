@@ -2,11 +2,13 @@ package com.aeroflow.ui
 
 import android.graphics.drawable.Drawable
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import com.aeroflow.core.model.ActionConfig
 import com.aeroflow.core.model.AppIconVariant
 import com.aeroflow.core.model.AppProfile
 import com.aeroflow.core.model.AppSettings
 import com.aeroflow.core.model.BuiltInGesture
+import com.aeroflow.core.model.CursorSkin
 import com.aeroflow.core.model.CustomGestureDefinition
 import com.aeroflow.core.model.DiagnosticMetrics
 import com.aeroflow.core.model.FaceBlendshapeState
@@ -17,12 +19,16 @@ import com.aeroflow.core.model.HandFrame
 import com.aeroflow.core.model.HeadPoseState
 import com.aeroflow.core.model.HysteresisState
 import com.aeroflow.core.model.IntentClutchMode
+import com.aeroflow.core.model.LandmarkReplayFrame
+import com.aeroflow.core.model.MediaNowPlaying
 import com.aeroflow.core.model.ModelAssetStatus
 import com.aeroflow.core.model.OverlayLayerConfig
 import com.aeroflow.core.model.PerformancePreset
 import com.aeroflow.core.model.Point3D
 import com.aeroflow.core.model.PoseFrame
+import com.aeroflow.core.model.SleepGuardState
 import com.aeroflow.core.model.TrackingMode
+import com.aeroflow.core.model.VendorBatteryInfo
 
 enum class AeroFlowTab(val label: String) {
     HOME("Home"),
@@ -38,6 +44,7 @@ enum class HandsFreePresetType(val label: String, val mode: TrackingMode) {
     WORKOUT("Workout", TrackingMode.POSE)
 }
 
+@Immutable
 data class PermissionStatus(
     val cameraGranted: Boolean = false,
     val accessibilityEnabled: Boolean = false,
@@ -48,6 +55,7 @@ data class PermissionStatus(
         get() = cameraGranted && accessibilityEnabled && overlayGranted && notificationsGranted
 }
 
+@Immutable
 data class GestureHistoryItem(
     val id: Long,
     val timestampMs: Long,
@@ -57,11 +65,13 @@ data class GestureHistoryItem(
     val appPackage: String
 )
 
+@Immutable
 data class InstalledAppInfo(
     val packageName: String,
     val label: String
 )
 
+@Immutable
 data class RecordingStatus(
     val isRecording: Boolean = false,
     val targetGestureId: String? = null,
@@ -72,6 +82,7 @@ data class RecordingStatus(
     val statusMessage: String = ""
 )
 
+@Immutable
 data class AeroFlowUiState(
     val settings: AppSettings = AppSettings(),
     val permissions: PermissionStatus = PermissionStatus(),
@@ -103,7 +114,14 @@ data class AeroFlowUiState(
     val signalQualityHint: String? = null,
     val clutchEngaged: Boolean = true,
     val isLiveMonitorFullscreen: Boolean = false,
-    val cameraPreviewSlot: (@Composable () -> Unit)? = null
+    val cameraPreviewSlot: (@Composable () -> Unit)? = null,
+    // Phase 4 state
+    val mediaNowPlaying: MediaNowPlaying = MediaNowPlaying(),
+    val sleepGuardState: SleepGuardState = SleepGuardState.AWAKE,
+    val lastMisfireReason: String? = null,
+    val replayFrames: List<LandmarkReplayFrame> = emptyList(),
+    val vendorBatteryInfo: VendorBatteryInfo? = null,
+    val notificationListenerGranted: Boolean = false
 )
 
 /**
@@ -177,4 +195,26 @@ interface AeroFlowUiActions {
     fun onThermalGuardToggled(enabled: Boolean) {}
     fun onLowBatteryThresholdChanged(pct: Int) {}
     fun onBlinkRefractoryChanged(ms: Long) {}
+
+    // Phase 4 XGesture integration, Pro Air Cursor, Sleep Guard, Media Session & Replay Debugger
+    fun onMediaPlayPause() {}
+    fun onMediaSeekBySeconds(seconds: Int) {}
+    fun onResumeFromSleepGuard() {}
+    fun onTuneThresholdFromReplay() {}
+    fun onRefreshReplaySnapshot() {}
+    fun onClearReplayBuffer() {}
+    fun onOpenUnrestrictedBattery() {}
+    fun onOpenAutostartSettings() {}
+    fun onOpenNotificationListenerSettings() {}
+    fun onOpenRingLauncher() {}
+    fun onToggleQuickTools() {}
+    fun onSelectCursorSkin(skin: CursorSkin) {}
+    fun onToggleOptionalBlur(enabled: Boolean) {}
+    fun onToggleSleepGuard(enabled: Boolean) {}
+    fun onSetSleepTimeoutMs(ms: Long) {}
+    fun onSetAwayTimeoutMs(ms: Long) {}
+    fun onToggleAutoHideCursor(enabled: Boolean) {}
+    fun onSetMediaSeekStepSeconds(seconds: Int) {}
+    fun onToggleCursorTrail(enabled: Boolean) {}
+    fun onToggleCursorTrailHighDetail(enabled: Boolean) {}
 }

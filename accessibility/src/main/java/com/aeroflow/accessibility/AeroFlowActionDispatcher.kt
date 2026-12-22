@@ -25,7 +25,13 @@ class AeroFlowActionDispatcher(
     private val onAirMouseMove: ((xNormalized: Float, yNormalized: Float) -> Unit)? = null,
     private val cursorPositionProvider: (() -> Pair<Float, Float>)? = null,
     private val onStatusMessage: ((String) -> Unit)? = null,
-    private val serviceProvider: () -> AeroFlowAccessibilityService? = { ServiceBridge.getService() }
+    private val serviceProvider: () -> AeroFlowAccessibilityService? = { ServiceBridge.getService() },
+    private val mediaSessionController: MediaSessionController? = null,
+    private val mediaSeekStepSecondsProvider: () -> Int = { 10 },
+    private val onOpenRingLauncher: (() -> Unit)? = null,
+    private val onOpenQuickTools: (() -> Unit)? = null,
+    private val onToggleAirMouse: (() -> Unit)? = null,
+    private val onSleepGuardResume: (() -> Unit)? = null
 ) : ActionDispatcherPort {
 
     override val isServiceConnected: StateFlow<Boolean> = ServiceBridge.isConnected
@@ -178,14 +184,71 @@ class AeroFlowActionDispatcher(
             }
 
             // Media & System
-            ActionType.MEDIA_PLAY_PAUSE -> sendMediaKey(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)
-            ActionType.MEDIA_NEXT -> sendMediaKey(KeyEvent.KEYCODE_MEDIA_NEXT)
-            ActionType.MEDIA_PREV -> sendMediaKey(KeyEvent.KEYCODE_MEDIA_PREVIOUS)
+            ActionType.MEDIA_PLAY_PAUSE -> {
+                if (mediaSessionController != null) {
+                    val ok = mediaSessionController.playPause()
+                    if (ok) AeroResult.Success(Unit) else sendMediaKey(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)
+                } else {
+                    sendMediaKey(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)
+                }
+            }
+            ActionType.MEDIA_NEXT -> {
+                if (mediaSessionController != null) {
+                    val ok = mediaSessionController.next()
+                    if (ok) AeroResult.Success(Unit) else sendMediaKey(KeyEvent.KEYCODE_MEDIA_NEXT)
+                } else {
+                    sendMediaKey(KeyEvent.KEYCODE_MEDIA_NEXT)
+                }
+            }
+            ActionType.MEDIA_PREV -> {
+                if (mediaSessionController != null) {
+                    val ok = mediaSessionController.previous()
+                    if (ok) AeroResult.Success(Unit) else sendMediaKey(KeyEvent.KEYCODE_MEDIA_PREVIOUS)
+                } else {
+                    sendMediaKey(KeyEvent.KEYCODE_MEDIA_PREVIOUS)
+                }
+            }
+            ActionType.MEDIA_SEEK_FORWARD -> {
+                val seconds = action.extras["seconds"]?.toIntOrNull()
+                    ?.coerceIn(5, 30) ?: mediaSeekStepSecondsProvider().coerceIn(5, 30)
+                if (mediaSessionController != null && mediaSessionController.seekBySeconds(seconds)) {
+                    AeroResult.Success(Unit)
+                } else {
+                    sendMediaKey(KeyEvent.KEYCODE_MEDIA_FAST_FORWARD)
+                }
+            }
+            ActionType.MEDIA_SEEK_BACKWARD -> {
+                val seconds = action.extras["seconds"]?.toIntOrNull()
+                    ?.coerceIn(5, 30) ?: mediaSeekStepSecondsProvider().coerceIn(5, 30)
+                if (mediaSessionController != null && mediaSessionController.seekBySeconds(-seconds)) {
+                    AeroResult.Success(Unit)
+                } else {
+                    sendMediaKey(KeyEvent.KEYCODE_MEDIA_REWIND)
+                }
+            }
             ActionType.VOLUME_UP -> adjustVolume(AudioManager.ADJUST_RAISE)
             ActionType.VOLUME_DOWN -> adjustVolume(AudioManager.ADJUST_LOWER)
             ActionType.VOLUME_MUTE -> adjustVolume(AudioManager.ADJUST_TOGGLE_MUTE)
             ActionType.BRIGHTNESS_UP -> adjustBrightness(deltaSteps = (25f * action.intensity).roundToInt())
             ActionType.BRIGHTNESS_DOWN -> adjustBrightness(deltaSteps = -(25f * action.intensity).roundToInt())
+
+            // Phase 4 Overlay & Guard Actions
+            ActionType.OPEN_RING_LAUNCHER -> {
+                onOpenRingLauncher?.invoke()
+                AeroResult.Success(Unit)
+            }
+            ActionType.OPEN_QUICK_TOOLS -> {
+                onOpenQuickTools?.invoke()
+                AeroResult.Success(Unit)
+            }
+            ActionType.TOGGLE_AIR_MOUSE -> {
+                onToggleAirMouse?.invoke()
+                AeroResult.Success(Unit)
+            }
+            ActionType.SLEEP_GUARD_RESUME -> {
+                onSleepGuardResume?.invoke()
+                AeroResult.Success(Unit)
+            }
 
             // No-op
             ActionType.NONE -> AeroResult.Success(Unit)

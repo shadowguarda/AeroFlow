@@ -217,6 +217,28 @@ class MainActivity : ComponentActivity() {
             viewModel.setLowBatteryThresholdPct(pct)
 
         override fun onBlinkRefractoryChanged(ms: Long) = viewModel.setBlinkMinRefractoryMs(ms)
+
+        // Phase 4
+        override fun onMediaPlayPause() = viewModel.mediaPlayPause()
+        override fun onMediaSeekBySeconds(seconds: Int) = viewModel.mediaSeekBySeconds(seconds)
+        override fun onResumeFromSleepGuard() = viewModel.resumeFromSleepGuard()
+        override fun onTuneThresholdFromReplay() = viewModel.tuneThresholdFromReplay()
+        override fun onRefreshReplaySnapshot() = viewModel.refreshReplaySnapshot()
+        override fun onClearReplayBuffer() = viewModel.clearReplayBuffer()
+        override fun onOpenUnrestrictedBattery() = viewModel.openUnrestrictedBattery()
+        override fun onOpenAutostartSettings() = viewModel.openAutostartSettings()
+        override fun onOpenNotificationListenerSettings() = viewModel.openNotificationListenerSettings()
+        override fun onOpenRingLauncher() = viewModel.openRingLauncher()
+        override fun onToggleQuickTools() = viewModel.toggleQuickTools()
+        override fun onSelectCursorSkin(skin: com.aeroflow.core.model.CursorSkin) = viewModel.selectCursorSkin(skin)
+        override fun onToggleOptionalBlur(enabled: Boolean) = viewModel.setOptionalBlurEnabled(enabled)
+        override fun onToggleSleepGuard(enabled: Boolean) = viewModel.setSleepGuardEnabled(enabled)
+        override fun onSetSleepTimeoutMs(ms: Long) = viewModel.setSleepTimeoutMs(ms)
+        override fun onSetAwayTimeoutMs(ms: Long) = viewModel.setAwayTimeoutMs(ms)
+        override fun onToggleAutoHideCursor(enabled: Boolean) = viewModel.setAutoHideCursorEnabled(enabled)
+        override fun onSetMediaSeekStepSeconds(seconds: Int) = viewModel.setMediaSeekStepSeconds(seconds)
+        override fun onToggleCursorTrail(enabled: Boolean) = viewModel.setCursorTrailEnabled(enabled)
+        override fun onToggleCursorTrailHighDetail(enabled: Boolean) = viewModel.setCursorTrailHighDetail(enabled)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {

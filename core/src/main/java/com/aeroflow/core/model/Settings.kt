@@ -131,7 +131,19 @@ data class AppSettings(
     val floatingMonitorSizeIndex: Int = 1,
     val pipAutoEnterEnabled: Boolean = true,
     val blinkMinRefractoryMs: Long = 220L,
-    val liveMonitorOverlayConfig: OverlayLayerConfig = OverlayLayerConfig()
+    val liveMonitorOverlayConfig: OverlayLayerConfig = OverlayLayerConfig(),
+    val cursorSkin: CursorSkin = CursorSkin.NEON_RING,
+    val optionalBlurEnabled: Boolean = false,
+    val sleepGuardEnabled: Boolean = true,
+    val sleepEyesClosedTimeoutMs: Long = 6000L,
+    val awayTimeoutMs: Long = 5000L,
+    val autoHideCursorEnabled: Boolean = true,
+    val autoHideCursorTimeoutMs: Long = 4000L,
+    val excludedPackages: List<String> = emptyList(),
+    val mediaSeekStepSeconds: Int = 10,
+    val ringLauncherSlices: List<RingSliceAction> = defaultRingSlices(),
+    val cursorTrailEnabled: Boolean = true,
+    val cursorTrailHighDetail: Boolean = false
 )
 
 /**

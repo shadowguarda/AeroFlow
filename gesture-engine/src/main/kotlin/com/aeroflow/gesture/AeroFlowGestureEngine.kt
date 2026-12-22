@@ -10,8 +10,10 @@ import com.aeroflow.core.model.GestureIdentifier
 import com.aeroflow.core.model.HandFrame
 import com.aeroflow.core.model.HeadPoseState
 import com.aeroflow.core.model.HysteresisState
+import com.aeroflow.core.model.LandmarkReplayFrame
 import com.aeroflow.core.model.Point3D
 import com.aeroflow.core.model.PoseFrame
+import com.aeroflow.core.model.SleepGuardState
 import com.aeroflow.core.model.TrackingFrame
 import com.aeroflow.core.model.TrackingMode
 import com.aeroflow.core.ports.GestureEnginePort
@@ -32,7 +34,9 @@ import com.aeroflow.gesture.filter.HandLandmarkSmoother
 import com.aeroflow.gesture.filter.OneEuroFilter3D
 import com.aeroflow.gesture.pipeline.ContextAwareCooldownPolicy
 import com.aeroflow.gesture.pipeline.IntentClutchGate
+import com.aeroflow.gesture.pipeline.LandmarkReplayBuffer
 import com.aeroflow.gesture.pipeline.SignalQualityMeter
+import com.aeroflow.gesture.pipeline.SleepAwayGuard
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -68,7 +72,9 @@ class AeroFlowGestureEngine(
     private val cooldownPolicy: ContextAwareCooldownPolicy = ContextAwareCooldownPolicy(),
     private val signalQualityMeter: SignalQualityMeter = SignalQualityMeter(),
     private val maxHistoryEntries: Int = 25,
-    private val maxTrailPoints: Int = 16
+    private val maxTrailPoints: Int = 16,
+    private val sleepAwayGuard: SleepAwayGuard = SleepAwayGuard(),
+    private val replayBuffer: LandmarkReplayBuffer = LandmarkReplayBuffer()
 ) : GestureEnginePort {
 
     private val _gestureEvents = MutableSharedFlow<GestureEvent>(
@@ -126,6 +132,12 @@ class AeroFlowGestureEngine(
     private val _headCalibrated = MutableStateFlow(false)
     val headCalibrated: StateFlow<Boolean> = _headCalibrated.asStateFlow()
 
+    private val _sleepGuardState = MutableStateFlow(SleepGuardState.AWAKE)
+    val sleepGuardState: StateFlow<SleepGuardState> = _sleepGuardState.asStateFlow()
+
+    private val _lastMisfireReason = MutableStateFlow<String?>(null)
+    val lastMisfireReason: StateFlow<String?> = _lastMisfireReason.asStateFlow()
+
     // Preallocated per-hand 21-landmark adaptive 3D One-Euro smoothers (up to 2 hands).
     private val landmarkSmoothers = arrayOf(
         HandLandmarkSmoother(minCutoff = 1.3f, beta = 0.05f, dCutoff = 1.0f),
@@ -141,6 +153,28 @@ class AeroFlowGestureEngine(
     private var dwellAnchor: Point3D? = null
     private var dwellStartMs: Long = -1L
     private var pinchDragStartMs: Long = -1L
+
+    /**
+     * One-tap resume from [SleepGuardState.AUTO_PAUSED] back to [SleepGuardState.AWAKE].
+     */
+    fun resumeFromSleepGuard(nowMs: Long = System.currentTimeMillis()) {
+        _sleepGuardState.value = sleepAwayGuard.resume(nowMs)
+    }
+
+    /**
+     * Returns a RAM-only snapshot of normalized landmark frames from the last 3 seconds.
+     */
+    fun getReplaySnapshot(nowMs: Long = System.currentTimeMillis()): List<LandmarkReplayFrame> {
+        return replayBuffer.snapshot(nowMs)
+    }
+
+    /**
+     * Clears the RAM-only landmark replay buffer and last misfire reason.
+     */
+    fun clearReplayBuffer() {
+        replayBuffer.clear()
+        _lastMisfireReason.value = null
+    }
 
     /**
      * Recalibrates the neutral head pose baseline to the user's current head orientation.
@@ -159,6 +193,34 @@ class AeroFlowGestureEngine(
         intentClutchGate.mode = currentSettings.intentClutchMode
         faceExpressionClassifier.blinkMinRefractoryMs = currentSettings.blinkMinRefractoryMs
         cooldownPolicy.baseCooldownMs = currentSettings.globalCooldownMs
+        sleepAwayGuard.enabled = currentSettings.sleepGuardEnabled
+        sleepAwayGuard.eyesClosedTimeoutMs = currentSettings.sleepEyesClosedTimeoutMs
+        sleepAwayGuard.awayTimeoutMs = currentSettings.awayTimeoutMs
+
+        val userPresent = frame.handFrame != null ||
+            frame.headPose != null ||
+            frame.blendshapes != null ||
+            frame.poseFrame != null
+        val guardState = sleepAwayGuard.update(
+            blendshapes = frame.blendshapes,
+            facePresent = userPresent,
+            timestampMs = frame.timestampMs
+        )
+        _sleepGuardState.value = guardState
+        if (guardState == SleepGuardState.AUTO_PAUSED) {
+            val reason = sleepAwayGuard.pauseReason ?: "Auto-paused"
+            replayBuffer.record(
+                LandmarkReplayFrame(
+                    timestampMs = frame.timestampMs,
+                    landmarks = frame.handFrame?.landmarks ?: emptyList(),
+                    confidence = _signalQualityScore.value,
+                    stateLabel = guardState.name,
+                    misfireReason = reason
+                )
+            )
+            _lastMisfireReason.value = replayBuffer.latestMisfire()?.misfireReason
+            return
+        }
 
         when (frame.mode) {
             TrackingMode.HAND -> {
@@ -235,6 +297,29 @@ class AeroFlowGestureEngine(
                 }
             }
         }
+
+        val confidence = _signalQualityScore.value
+        val misfireReason = when {
+            !_clutchEngaged.value -> "Clutch disengaged"
+            userPresent && confidence in 0.001f..currentSettings.minConfidenceThreshold && _activeHandFeatures.value.isNotEmpty() ->
+                "Low signal quality (${(confidence * 100).toInt()}%)"
+            else -> null
+        }
+        val stateLabel = if (guardState != SleepGuardState.AWAKE) {
+            guardState.name
+        } else {
+            _hysteresisState.value.name
+        }
+        replayBuffer.record(
+            LandmarkReplayFrame(
+                timestampMs = frame.timestampMs,
+                landmarks = frame.handFrame?.landmarks ?: emptyList(),
+                confidence = confidence,
+                stateLabel = stateLabel,
+                misfireReason = misfireReason
+            )
+        )
+        _lastMisfireReason.value = replayBuffer.latestMisfire()?.misfireReason
     }
 
     private fun processHeadPose(
@@ -502,6 +587,9 @@ class AeroFlowGestureEngine(
             .coerceIn(0.25f, settings.minConfidenceThreshold - 0.05f)
         hysteresisGate.cooldownMs = settings.globalCooldownMs
         dynamicMotionClassifier.holdStillDurationMs = 650L
+        sleepAwayGuard.enabled = settings.sleepGuardEnabled
+        sleepAwayGuard.eyesClosedTimeoutMs = settings.sleepEyesClosedTimeoutMs
+        sleepAwayGuard.awayTimeoutMs = settings.awayTimeoutMs
     }
 
     override fun updateCustomGestures(definitions: List<CustomGestureDefinition>) {
@@ -521,6 +609,8 @@ class AeroFlowGestureEngine(
         poseGestureClassifier.reset()
         intentClutchGate.reset()
         signalQualityMeter.reset()
+        sleepAwayGuard.reset()
+        replayBuffer.clear()
         for (s in landmarkSmoothers) s.reset()
         cursorFilter.reset()
         dwellAnchor = null
@@ -539,6 +629,8 @@ class AeroFlowGestureEngine(
         _signalQualityHint.value = "Waiting for tracking signal"
         _clutchEngaged.value = (intentClutchGate.mode == com.aeroflow.core.model.IntentClutchMode.OFF)
         _headCalibrated.value = false
+        _sleepGuardState.value = SleepGuardState.AWAKE
+        _lastMisfireReason.value = null
         trailBuffer.clear()
         _fingertipTrail.value = emptyList()
         _airMouseState.value = AirMouseState()
