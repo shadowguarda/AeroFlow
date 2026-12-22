@@ -25,8 +25,11 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -50,7 +53,25 @@ fun CalibrationWizardScreen(
 ) {
     val glass = LocalAeroGlass.current
     var step by remember { mutableIntStateOf(0) }
-    val totalSteps = 4
+    var headCalibRunning by remember { mutableStateOf(false) }
+    var headCalibProgress by remember { mutableFloatStateOf(0f) }
+    val totalSteps = 5
+
+    LaunchedEffect(headCalibRunning) {
+        if (headCalibRunning) {
+            headCalibProgress = 0f
+            val totalMs = 3000L
+            val tickMs = 60L
+            var elapsed = 0L
+            while (elapsed < totalMs) {
+                kotlinx.coroutines.delay(tickMs)
+                elapsed += tickMs
+                headCalibProgress = (elapsed.toFloat() / totalMs).coerceIn(0f, 1f)
+            }
+            actions.onRecenterNeutralPose()
+            headCalibRunning = false
+        }
+    }
 
     Column(
         modifier = modifier
@@ -94,7 +115,7 @@ fun CalibrationWizardScreen(
                     Text("Welcome to AeroFlow", style = MaterialTheme.typography.titleLarge)
                     Spacer(Modifier.height(6.dp))
                     Text(
-                        "AeroFlow runs 100% on-device with zero cloud APIs. Camera frames are analyzed transiently in RAM to detect hand landmarks and trigger local actions.",
+                        "AeroFlow runs 100% on-device with zero cloud APIs. Camera frames are analyzed transiently in RAM to detect hand, head, face, and pose landmarks and trigger local actions.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = glass.subtleText
                     )
@@ -180,6 +201,41 @@ fun CalibrationWizardScreen(
             }
 
             3 -> {
+                GlassCard {
+                    SectionHeader(
+                        title = "Look Straight — Head Calibration",
+                        subtitle = "3-second neutral posture capture for Head & Fusion modes"
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        "Keep your face centered with good front lighting and look straight at the screen while the bar fills.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = glass.subtleText
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    LinearProgressIndicator(
+                        progress = { if (state.diagnostics.headCalibrated && !headCalibRunning) 1f else headCalibProgress },
+                        modifier = Modifier.fillMaxWidth(),
+                        color = if (state.diagnostics.headCalibrated) glass.success else glass.ambientBlue
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    Button(
+                        enabled = !headCalibRunning,
+                        onClick = { headCalibRunning = true },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            when {
+                                headCalibRunning -> "Hold Still… ${(headCalibProgress * 100).toInt()}%"
+                                state.diagnostics.headCalibrated -> "Re-run 3s Calibration"
+                                else -> "Start 3s Head Calibration"
+                            }
+                        )
+                    }
+                }
+            }
+
+            4 -> {
                 GlassCard {
                     SectionHeader(
                         title = "Sensitivity & Quick Test",

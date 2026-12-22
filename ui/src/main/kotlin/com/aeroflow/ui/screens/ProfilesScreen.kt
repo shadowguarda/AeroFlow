@@ -115,6 +115,30 @@ fun ProfilesScreen(
                 Spacer(Modifier.width(6.dp))
                 Text("Create Profile")
             }
+            Spacer(Modifier.height(10.dp))
+            Text(
+                text = "Hands-Free Presets",
+                style = MaterialTheme.typography.labelLarge,
+                color = glass.subtleText
+            )
+            Spacer(Modifier.height(6.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                com.aeroflow.ui.HandsFreePresetType.entries.forEach { preset ->
+                    androidx.compose.material3.FilterChip(
+                        selected = state.settings.trackingMode == preset.mode,
+                        onClick = { actions.onApplyHandsFreePreset(preset) },
+                        label = {
+                            Text(
+                                preset.label.substringBefore(" /"),
+                                maxLines = 1
+                            )
+                        }
+                    )
+                }
+            }
         }
 
         LazyColumn(

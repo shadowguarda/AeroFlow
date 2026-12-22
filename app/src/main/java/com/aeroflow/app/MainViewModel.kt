@@ -176,6 +176,48 @@ class MainViewModel(
         }
 
         viewModelScope.launch {
+            container.cameraTracker.modelAssetStatus.collect { status ->
+                _uiState.update { it.copy(modelAssetStatus = status) }
+            }
+        }
+
+        viewModelScope.launch {
+            container.gestureEngine.headPoseState.collect { pose ->
+                _uiState.update { it.copy(headPoseState = pose) }
+            }
+        }
+
+        viewModelScope.launch {
+            container.gestureEngine.faceBlendshapeState.collect { bs ->
+                _uiState.update { it.copy(faceBlendshapeState = bs) }
+            }
+        }
+
+        viewModelScope.launch {
+            container.gestureEngine.poseFrame.collect { pose ->
+                _uiState.update { it.copy(poseFrame = pose) }
+            }
+        }
+
+        viewModelScope.launch {
+            container.gestureEngine.signalQualityScore.collect { score ->
+                _uiState.update { it.copy(signalQualityScore = score) }
+            }
+        }
+
+        viewModelScope.launch {
+            container.gestureEngine.signalQualityHint.collect { hint ->
+                _uiState.update { it.copy(signalQualityHint = hint) }
+            }
+        }
+
+        viewModelScope.launch {
+            container.gestureEngine.clutchEngaged.collect { engaged ->
+                _uiState.update { it.copy(clutchEngaged = engaged) }
+            }
+        }
+
+        viewModelScope.launch {
             ServiceBridge.isConnected.collect { connected ->
                 _uiState.update { state ->
                     state.copy(permissions = state.permissions.copy(accessibilityEnabled = connected))
@@ -627,6 +669,86 @@ class MainViewModel(
     fun setHapticsEnabled(enabled: Boolean) {
         updateSettings { it.copy(hapticsEnabled = enabled) }
         container.overlayManager.setHapticsEnabled(enabled)
+    }
+
+    fun setTrackingMode(mode: com.aeroflow.core.model.TrackingMode) {
+        updateSettings { it.copy(trackingMode = mode) }
+        showBanner("Tracking mode: ${mode.displayName}")
+    }
+
+    fun recenterNeutralPose() {
+        container.gestureEngine.recenterHead()
+        showBanner("Neutral head pose recentered.")
+    }
+
+    fun setLiveMonitorFullscreen(open: Boolean) {
+        _uiState.update { it.copy(isLiveMonitorFullscreen = open) }
+    }
+
+    fun toggleCameraFacing() {
+        updateSettings { it.copy(useFrontCamera = !it.useFrontCamera) }
+    }
+
+    fun updateOverlayLayerConfig(config: com.aeroflow.core.model.OverlayLayerConfig) {
+        updateSettings { it.copy(liveMonitorOverlayConfig = config) }
+    }
+
+    fun applyHandsFreePreset(preset: com.aeroflow.ui.HandsFreePresetType) {
+        val now = System.currentTimeMillis()
+        val profile = when (preset) {
+            com.aeroflow.ui.HandsFreePresetType.COOKING ->
+                com.aeroflow.accessibility.HandsFreePresets.cookingEatingProfile(now)
+            com.aeroflow.ui.HandsFreePresetType.READING ->
+                com.aeroflow.accessibility.HandsFreePresets.readingProfile(now)
+            com.aeroflow.ui.HandsFreePresetType.WORKOUT ->
+                com.aeroflow.accessibility.HandsFreePresets.workoutProfile(now)
+        }
+        viewModelScope.launch {
+            container.profileRepository.upsertProfile(profile)
+            updateSettings {
+                it.copy(
+                    activeProfileId = profile.id,
+                    trackingMode = profile.preferredTrackingMode ?: it.trackingMode
+                )
+            }
+            showBanner("Applied ${profile.name} preset (${profile.preferredTrackingMode?.displayName ?: "Hand"}).")
+        }
+    }
+
+    fun setFloatingMonitorEnabled(enabled: Boolean) {
+        updateSettings { it.copy(floatingMonitorEnabled = enabled) }
+    }
+
+    fun setFloatingMonitorOpacity(opacity: Float) {
+        updateSettings { it.copy(floatingMonitorOpacity = opacity.coerceIn(0.35f, 1f)) }
+    }
+
+    fun setFloatingMonitorSize(sizeIndex: Int) {
+        updateSettings { it.copy(floatingMonitorSizeIndex = sizeIndex.coerceIn(0, 2)) }
+    }
+
+    fun setPipAutoEnterEnabled(enabled: Boolean) {
+        updateSettings { it.copy(pipAutoEnterEnabled = enabled) }
+    }
+
+    fun setFaceBlendshapesEnabled(enabled: Boolean) {
+        updateSettings { it.copy(faceBlendshapesEnabled = enabled) }
+    }
+
+    fun setIntentClutchMode(mode: com.aeroflow.core.model.IntentClutchMode) {
+        updateSettings { it.copy(intentClutchMode = mode) }
+    }
+
+    fun setThermalGuardEnabled(enabled: Boolean) {
+        updateSettings { it.copy(thermalGuardEnabled = enabled) }
+    }
+
+    fun setLowBatteryThresholdPct(pct: Int) {
+        updateSettings { it.copy(lowBatteryThresholdPct = pct.coerceIn(5, 50)) }
+    }
+
+    fun setBlinkMinRefractoryMs(ms: Long) {
+        updateSettings { it.copy(blinkMinRefractoryMs = ms.coerceIn(100L, 600L)) }
     }
 
     fun showBanner(message: String) {

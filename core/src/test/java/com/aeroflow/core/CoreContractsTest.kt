@@ -97,5 +97,32 @@ class CoreContractsTest {
         assertNull(event.getContentIfNotHandled())
         assertNotNull(event.peekContent())
         assertEquals("hand_landmarker.task", AeroFlowConstants.HAND_LANDMARKER_MODEL_ASSET)
+        assertEquals("face_landmarker.task", AeroFlowConstants.FACE_LANDMARKER_MODEL_ASSET)
+        assertEquals("pose_landmarker_lite.task", AeroFlowConstants.POSE_LANDMARKER_MODEL_ASSET)
+    }
+
+    @Test
+    fun phase3MultiModalContractsBehaveCorrectly() {
+        val categories = BuiltInGesture.entries.map { it.category }.toSet()
+        assertTrue(GestureCategory.HEAD in categories)
+        assertTrue(GestureCategory.FACE in categories)
+        assertTrue(GestureCategory.POSE in categories)
+
+        val headPose = com.aeroflow.core.model.HeadPoseState(
+            yawDeg = 18f,
+            pitchDeg = -5f,
+            rollDeg = 4f,
+            neutralYawDeg = 3f,
+            neutralPitchDeg = 2f,
+            neutralRollDeg = -1f,
+            confidence = 0.9f
+        )
+        assertEquals(15f, headPose.relativeYawDeg, 0.001f)
+        assertEquals(-7f, headPose.relativePitchDeg, 0.001f)
+        assertEquals(5f, headPose.relativeRollDeg, 0.001f)
+
+        assertEquals(5, com.aeroflow.core.model.TrackingMode.entries.size)
+        assertTrue(BuiltInGesture.JAW_OPEN_HOLD.experimental)
+        assertTrue(BuiltInGesture.SMILE_HOLD.experimental)
     }
 }

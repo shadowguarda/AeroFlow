@@ -6,6 +6,8 @@ package com.aeroflow.core.util
 object AeroFlowConstants {
     // Asset filenames
     const val HAND_LANDMARKER_MODEL_ASSET = "hand_landmarker.task"
+    const val FACE_LANDMARKER_MODEL_ASSET = "face_landmarker.task"
+    const val POSE_LANDMARKER_MODEL_ASSET = "pose_landmarker_lite.task"
 
     // Default recognition thresholds
     const val DEFAULT_MIN_CONFIDENCE = 0.72f

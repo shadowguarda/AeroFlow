@@ -92,7 +92,8 @@ data class AppProfile(
     val smartScrollEnabled: Boolean = true,
     val airMouseEnabled: Boolean = false,
     val mappings: List<GestureMapping> = emptyList(),
-    val updatedAtMs: Long = 0L
+    val updatedAtMs: Long = 0L,
+    val preferredTrackingMode: TrackingMode? = null
 )
 
 /**
@@ -119,7 +120,18 @@ data class AppSettings(
     val onboardingCompleted: Boolean = false,
     val activeProfileId: String = "default",
     val appIconVariant: AppIconVariant = AppIconVariant.DEFAULT,
-    val hapticsEnabled: Boolean = true
+    val hapticsEnabled: Boolean = true,
+    val trackingMode: TrackingMode = TrackingMode.HAND,
+    val faceBlendshapesEnabled: Boolean = false,
+    val intentClutchMode: IntentClutchMode = IntentClutchMode.OFF,
+    val thermalGuardEnabled: Boolean = true,
+    val lowBatteryThresholdPct: Int = 15,
+    val floatingMonitorEnabled: Boolean = false,
+    val floatingMonitorOpacity: Float = 0.9f,
+    val floatingMonitorSizeIndex: Int = 1,
+    val pipAutoEnterEnabled: Boolean = true,
+    val blinkMinRefractoryMs: Long = 220L,
+    val liveMonitorOverlayConfig: OverlayLayerConfig = OverlayLayerConfig()
 )
 
 /**
@@ -144,5 +156,12 @@ data class DiagnosticMetrics(
     val latencyP95Ms: Float = 0f,
     val gpuDelegateActive: Boolean = false,
     val lowLightDetected: Boolean = false,
-    val exposureCompensationActive: Boolean = false
+    val exposureCompensationActive: Boolean = false,
+    val activeTrackingMode: TrackingMode = TrackingMode.HAND,
+    val secondaryCadenceDivisor: Int = 1,
+    val thermalState: ThermalGuardState = ThermalGuardState.NORMAL,
+    val batteryPercent: Int = 100,
+    val sessionUptimeMs: Long = 0L,
+    val signalQualityScore: Float = 1f,
+    val headCalibrated: Boolean = false
 )

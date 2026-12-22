@@ -2,18 +2,27 @@ package com.aeroflow.gesture
 
 import com.aeroflow.core.model.AirMouseState
 import com.aeroflow.core.model.AppSettings
+import com.aeroflow.core.model.BuiltInGesture
 import com.aeroflow.core.model.CustomGestureDefinition
+import com.aeroflow.core.model.FaceBlendshapeState
 import com.aeroflow.core.model.GestureEvent
 import com.aeroflow.core.model.GestureIdentifier
 import com.aeroflow.core.model.HandFrame
+import com.aeroflow.core.model.HeadPoseState
 import com.aeroflow.core.model.HysteresisState
 import com.aeroflow.core.model.Point3D
+import com.aeroflow.core.model.PoseFrame
+import com.aeroflow.core.model.TrackingFrame
+import com.aeroflow.core.model.TrackingMode
 import com.aeroflow.core.ports.GestureEnginePort
 import com.aeroflow.gesture.builtin.CooldownTracker
 import com.aeroflow.gesture.builtin.DynamicMotionClassifier
+import com.aeroflow.gesture.builtin.FaceExpressionClassifier
 import com.aeroflow.gesture.builtin.GestureCandidate
+import com.aeroflow.gesture.builtin.HeadPoseGestureClassifier
 import com.aeroflow.gesture.builtin.HysteresisGate
 import com.aeroflow.gesture.builtin.MotionEnergyGate
+import com.aeroflow.gesture.builtin.PoseGestureClassifier
 import com.aeroflow.gesture.builtin.StabilityTracker
 import com.aeroflow.gesture.builtin.StaticPoseClassifier
 import com.aeroflow.gesture.custom.CustomGestureMatcher
@@ -21,6 +30,9 @@ import com.aeroflow.gesture.features.HandFeatureExtractor
 import com.aeroflow.gesture.features.HandFeatures
 import com.aeroflow.gesture.filter.HandLandmarkSmoother
 import com.aeroflow.gesture.filter.OneEuroFilter3D
+import com.aeroflow.gesture.pipeline.ContextAwareCooldownPolicy
+import com.aeroflow.gesture.pipeline.IntentClutchGate
+import com.aeroflow.gesture.pipeline.SignalQualityMeter
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -49,6 +61,12 @@ class AeroFlowGestureEngine(
     private val cooldownTracker: CooldownTracker = CooldownTracker(defaultCooldownMs = 450L),
     private val hysteresisGate: HysteresisGate = HysteresisGate(),
     private val motionEnergyGate: MotionEnergyGate = MotionEnergyGate(),
+    private val headPoseClassifier: HeadPoseGestureClassifier = HeadPoseGestureClassifier(),
+    private val faceExpressionClassifier: FaceExpressionClassifier = FaceExpressionClassifier(),
+    private val poseGestureClassifier: PoseGestureClassifier = PoseGestureClassifier(),
+    private val intentClutchGate: IntentClutchGate = IntentClutchGate(),
+    private val cooldownPolicy: ContextAwareCooldownPolicy = ContextAwareCooldownPolicy(),
+    private val signalQualityMeter: SignalQualityMeter = SignalQualityMeter(),
     private val maxHistoryEntries: Int = 25,
     private val maxTrailPoints: Int = 16
 ) : GestureEnginePort {
@@ -87,6 +105,27 @@ class AeroFlowGestureEngine(
     private val _activeSequenceTotal = MutableStateFlow(0)
     val activeSequenceTotal: StateFlow<Int> = _activeSequenceTotal.asStateFlow()
 
+    private val _headPoseState = MutableStateFlow<HeadPoseState?>(null)
+    val headPoseState: StateFlow<HeadPoseState?> = _headPoseState.asStateFlow()
+
+    private val _faceBlendshapeState = MutableStateFlow<FaceBlendshapeState?>(null)
+    val faceBlendshapeState: StateFlow<FaceBlendshapeState?> = _faceBlendshapeState.asStateFlow()
+
+    private val _poseFrame = MutableStateFlow<PoseFrame?>(null)
+    val poseFrame: StateFlow<PoseFrame?> = _poseFrame.asStateFlow()
+
+    private val _signalQualityScore = MutableStateFlow(0f)
+    val signalQualityScore: StateFlow<Float> = _signalQualityScore.asStateFlow()
+
+    private val _signalQualityHint = MutableStateFlow("Waiting for tracking signal")
+    val signalQualityHint: StateFlow<String> = _signalQualityHint.asStateFlow()
+
+    private val _clutchEngaged = MutableStateFlow(true)
+    val clutchEngaged: StateFlow<Boolean> = _clutchEngaged.asStateFlow()
+
+    private val _headCalibrated = MutableStateFlow(false)
+    val headCalibrated: StateFlow<Boolean> = _headCalibrated.asStateFlow()
+
     // Preallocated per-hand 21-landmark adaptive 3D One-Euro smoothers (up to 2 hands).
     private val landmarkSmoothers = arrayOf(
         HandLandmarkSmoother(minCutoff = 1.3f, beta = 0.05f, dCutoff = 1.0f),
@@ -102,6 +141,207 @@ class AeroFlowGestureEngine(
     private var dwellAnchor: Point3D? = null
     private var dwellStartMs: Long = -1L
     private var pinchDragStartMs: Long = -1L
+
+    /**
+     * Recalibrates the neutral head pose baseline to the user's current head orientation.
+     */
+    fun recenterHead() {
+        headPoseClassifier.recenter()
+        _headCalibrated.value = headPoseClassifier.isCalibrated
+    }
+
+    /**
+     * Multi-modal entry point processing a unified [TrackingFrame] across
+     * `HAND`, `HEAD`, `FACE_EXPRESSION`, `POSE`, and `FUSION` modes.
+     */
+    fun processTrackingFrame(frame: TrackingFrame) {
+        val currentSettings = settings
+        intentClutchGate.mode = currentSettings.intentClutchMode
+        faceExpressionClassifier.blinkMinRefractoryMs = currentSettings.blinkMinRefractoryMs
+        cooldownPolicy.baseCooldownMs = currentSettings.globalCooldownMs
+
+        when (frame.mode) {
+            TrackingMode.HAND -> {
+                val report = signalQualityMeter.evaluateHand(frame.handFrame)
+                _signalQualityScore.value = report.score
+                _signalQualityHint.value = report.hint
+                val hand = frame.handFrame
+                if (hand != null) {
+                    processHandFrames(listOf(hand))
+                } else {
+                    processHandFrames(emptyList())
+                }
+            }
+
+            TrackingMode.HEAD -> {
+                val head = frame.headPose
+                val report = signalQualityMeter.evaluateHead(head)
+                _signalQualityScore.value = report.score
+                _signalQualityHint.value = report.hint
+                if (head != null) {
+                    processHeadPose(head, frame.blendshapes, currentSettings)
+                } else {
+                    _headPoseState.value = null
+                }
+            }
+
+            TrackingMode.FACE_EXPRESSION -> {
+                val head = frame.headPose
+                val bs = frame.blendshapes
+                _faceBlendshapeState.value = bs
+                if (head != null) {
+                    val upd = headPoseClassifier.update(head)
+                    _headPoseState.value = upd.calibratedPose
+                    _headCalibrated.value = headPoseClassifier.isCalibrated
+                }
+                val report = signalQualityMeter.evaluateHead(head)
+                _signalQualityScore.value = if (bs != null) maxOf(report.score, 0.75f) else report.score
+                _signalQualityHint.value = if (bs != null) "Face blendshapes active" else "Waiting for face"
+                val clutch = intentClutchGate.evaluate(headPose = _headPoseState.value, blendshapes = bs)
+                _clutchEngaged.value = clutch
+                if (bs != null && clutch) {
+                    processBlendshapes(bs, currentSettings)
+                }
+            }
+
+            TrackingMode.POSE -> {
+                val pose = frame.poseFrame
+                _poseFrame.value = pose
+                val report = signalQualityMeter.evaluatePose(pose)
+                _signalQualityScore.value = report.score
+                _signalQualityHint.value = report.hint
+                if (pose != null) {
+                    processPoseFrame(pose, currentSettings)
+                }
+            }
+
+            TrackingMode.FUSION -> {
+                // Primary: Hand
+                val handReport = signalQualityMeter.evaluateHand(frame.handFrame)
+                _signalQualityScore.value = handReport.score
+                _signalQualityHint.value = handReport.hint
+                frame.handFrame?.let { hand ->
+                    processHandFrames(listOf(hand))
+                }
+                // Secondary: Head (+ optional blendshapes)
+                frame.headPose?.let { head ->
+                    processHeadPose(head, frame.blendshapes, currentSettings)
+                }
+                frame.blendshapes?.let { bs ->
+                    _faceBlendshapeState.value = bs
+                    if (currentSettings.faceBlendshapesEnabled && _clutchEngaged.value) {
+                        processBlendshapes(bs, currentSettings)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun processHeadPose(
+        headPose: HeadPoseState,
+        blendshapes: FaceBlendshapeState?,
+        currentSettings: AppSettings
+    ) {
+        val update = headPoseClassifier.update(headPose)
+        _headPoseState.value = update.calibratedPose
+        _headCalibrated.value = headPoseClassifier.isCalibrated
+
+        val clutch = intentClutchGate.evaluate(
+            headPose = update.calibratedPose,
+            blendshapes = blendshapes
+        )
+        _clutchEngaged.value = clutch
+
+        if (currentSettings.airMouseEnabled && (update.airMouseDeltaX != 0f || update.airMouseDeltaY != 0f)) {
+            val prev = _airMouseState.value
+            val nx = (prev.cursorX + update.airMouseDeltaX).coerceIn(0f, 1f)
+            val ny = (prev.cursorY + update.airMouseDeltaY).coerceIn(0f, 1f)
+            _airMouseState.value = prev.copy(
+                active = true,
+                cursorX = nx,
+                cursorY = ny,
+                lastUpdatedMs = headPose.timestampMs
+            )
+        }
+
+        if (!clutch) return
+        val candidate = update.candidate ?: return
+        if (candidate.confidence < currentSettings.minConfidenceThreshold) return
+
+        val key = "builtin:${candidate.gesture.name}"
+        val cooldown = cooldownPolicy.cooldownFor(candidate.gesture, currentSettings.globalCooldownMs)
+        if (cooldownTracker.tryTrigger(key, headPose.timestampMs, cooldown)) {
+            _hysteresisState.value = HysteresisState.TRIGGERED
+            emitEvent(
+                GestureEvent(
+                    identifier = GestureIdentifier.BuiltIn(candidate.gesture),
+                    confidence = candidate.confidence,
+                    stability = 1f,
+                    handedness = com.aeroflow.core.model.Handedness.UNKNOWN,
+                    timestampMs = headPose.timestampMs,
+                    metadata = candidate.metadata,
+                    hysteresisState = HysteresisState.TRIGGERED,
+                    pinchDistanceRatio = _pinchDistanceRatio.value
+                )
+            )
+        }
+    }
+
+    private fun processBlendshapes(
+        blendshapes: FaceBlendshapeState,
+        currentSettings: AppSettings
+    ) {
+        val candidate = faceExpressionClassifier.classify(
+            state = blendshapes,
+            includeExperimental = currentSettings.enableExperimentalGestures
+        ) ?: return
+        if (candidate.gesture.experimental && !currentSettings.enableExperimentalGestures) return
+        if (candidate.confidence < currentSettings.minConfidenceThreshold) return
+
+        val key = "builtin:${candidate.gesture.name}"
+        val cooldown = cooldownPolicy.cooldownFor(candidate.gesture, currentSettings.globalCooldownMs)
+        if (cooldownTracker.tryTrigger(key, blendshapes.timestampMs, cooldown)) {
+            _hysteresisState.value = HysteresisState.TRIGGERED
+            emitEvent(
+                GestureEvent(
+                    identifier = GestureIdentifier.BuiltIn(candidate.gesture),
+                    confidence = candidate.confidence,
+                    stability = 1f,
+                    handedness = com.aeroflow.core.model.Handedness.UNKNOWN,
+                    timestampMs = blendshapes.timestampMs,
+                    metadata = candidate.metadata,
+                    hysteresisState = HysteresisState.TRIGGERED,
+                    pinchDistanceRatio = _pinchDistanceRatio.value
+                )
+            )
+        }
+    }
+
+    private fun processPoseFrame(
+        poseFrame: PoseFrame,
+        currentSettings: AppSettings
+    ) {
+        val candidate = poseGestureClassifier.classify(poseFrame) ?: return
+        if (candidate.confidence < currentSettings.minConfidenceThreshold) return
+
+        val key = "builtin:${candidate.gesture.name}"
+        val cooldown = cooldownPolicy.cooldownFor(candidate.gesture, currentSettings.globalCooldownMs)
+        if (cooldownTracker.tryTrigger(key, poseFrame.timestampMs, cooldown)) {
+            _hysteresisState.value = HysteresisState.TRIGGERED
+            emitEvent(
+                GestureEvent(
+                    identifier = GestureIdentifier.BuiltIn(candidate.gesture),
+                    confidence = candidate.confidence,
+                    stability = 1f,
+                    handedness = com.aeroflow.core.model.Handedness.UNKNOWN,
+                    timestampMs = poseFrame.timestampMs,
+                    metadata = candidate.metadata,
+                    hysteresisState = HysteresisState.TRIGGERED,
+                    pinchDistanceRatio = _pinchDistanceRatio.value
+                )
+            )
+        }
+    }
 
     override fun processHandFrames(frames: List<HandFrame>) {
         val validFrames = frames.filter { it.isValid }
@@ -276,6 +516,11 @@ class AeroFlowGestureEngine(
         cooldownTracker.reset()
         hysteresisGate.reset()
         motionEnergyGate.reset()
+        headPoseClassifier.reset()
+        faceExpressionClassifier.reset()
+        poseGestureClassifier.reset()
+        intentClutchGate.reset()
+        signalQualityMeter.reset()
         for (s in landmarkSmoothers) s.reset()
         cursorFilter.reset()
         dwellAnchor = null
@@ -287,6 +532,13 @@ class AeroFlowGestureEngine(
         _pinchDistanceRatio.value = 1f
         _activeSequenceStep.value = 0
         _activeSequenceTotal.value = 0
+        _headPoseState.value = null
+        _faceBlendshapeState.value = null
+        _poseFrame.value = null
+        _signalQualityScore.value = 0f
+        _signalQualityHint.value = "Waiting for tracking signal"
+        _clutchEngaged.value = (intentClutchGate.mode == com.aeroflow.core.model.IntentClutchMode.OFF)
+        _headCalibrated.value = false
         trailBuffer.clear()
         _fingertipTrail.value = emptyList()
         _airMouseState.value = AirMouseState()

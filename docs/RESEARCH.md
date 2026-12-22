@@ -144,3 +144,25 @@ Re-verified on **December 21, 2026**: `com.google.mediapipe:tasks-vision:1.5.0` 
   - Uses Android **`<activity-alias>`** entries switched via `PackageManager.setComponentEnabledSetting(..., PackageManager.DONT_KILL_APP)` so users can pick between `DEFAULT`, `AMOLED_DARK`, `NEON_GLASS`, and `MINIMAL_MONO` without restarting the app process.
   - Follows the Android **108dp adaptive icon canvas / 66dp inner safe zone** and **Android 13+ monochrome themed icon** specification (`ic_launcher_monochrome.png`).
   - **Asset generation tool:** Python **`Pillow 13.0.0`** (verified installed in the build environment).
+
+---
+
+## 5. Phase 3 Multi-Modal Tasks & Android System References
+
+All three official Google MediaPipe float16 `.task` bundles were re-verified via `curl -sI` on **December 21, 2026** (all `HTTP/2 200`, Apache-2.0 licensed under MediaPipe Models):
+
+| Model Asset | Verified Official URL | Exact Size (Bytes) | MD5 (Base64) | CRC32C | Last Modified |
+| --- | --- | ---: | --- | --- | --- |
+| `hand_landmarker.task` | `https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task` | `7,819,105` (~7.46 MiB) | `FTGEMOo4UWcP6ZFBFqnPrQ==` | `jJyZRw==` | Wed, 26 Apr 2023 03:33:24 GMT |
+| `face_landmarker.task` | `https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task` | `3,758,596` (~3.58 MiB) | `sOcnSQehZEQE/vZrKN1thQ==` | `2FSEdQ==` | Wed, 03 May 2023 18:02:21 GMT |
+| `pose_landmarker_lite.task` | `https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task` | `5,777,746` (~5.51 MiB) | `BKdd33yBGsehpFIyZt19iA==` | `Y2/V6A==` | Thu, 27 Apr 2023 19:45:36 GMT |
+
+Combined offline bundle size: **`17,355,447` bytes (~16.55 MiB)**.
+
+### Additional Official Android API References (Phase 3)
+- **MediaPipe Face Landmarker (Android):** `https://developers.google.com/edge/mediapipe/solutions/vision/face_landmarker` — outputs 478 3D face landmarks, optional facial transformation matrix (head pose yaw/pitch/roll), and 52 ARKit-style blendshape coefficients (blink, brow raise, jaw open, smile).
+- **MediaPipe Pose Landmarker (Android):** `https://developers.google.com/edge/mediapipe/solutions/vision/pose_landmarker` — outputs 33 3D body landmarks (lite variant selected for CPU/thermal efficiency on Helio G85).
+- **Android Picture-in-Picture (PiP):** `https://developer.android.com/develop/ui/views/picture-in-picture` — available on API 26+; requires `android:supportsPictureInPicture="true"` on the hosting Activity and supports `setAutoEnterEnabled(true)` on Android 12+ (API 31+).
+- **Android Quick Settings `TileService`:** `https://developer.android.com/develop/ui/views/quicksettings-tiles` — provides one-tap tracking toggle/mode cycling directly from the Quick Settings shade (`BIND_QUICK_SETTINGS_TILE`).
+
+See [`PHASE3_ARCHITECTURE.md`](PHASE3_ARCHITECTURE.md) for the multi-modal `TrackerRouter`, shared CameraX stream, and unified Movement Catcher pipeline design.

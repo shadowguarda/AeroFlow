@@ -362,6 +362,150 @@ fun SettingsScreen(
             }
         }
 
+        // Phase 3 Multi-Modal Defaults
+        item {
+            GlassCard {
+                SectionHeader(
+                    title = "Multi-Modal Tracking",
+                    subtitle = "Head pose, eye expressions, intent clutch & safety"
+                )
+                Spacer(Modifier.height(6.dp))
+                ToggleRow(
+                    title = "Face Blendshapes",
+                    subtitle = "Enable eye blinks, winks, brow raise & smile detection",
+                    checked = s.faceBlendshapesEnabled,
+                    onCheckedChange = { enabled ->
+                        actions.onUpdateSettings { it.copy(faceBlendshapesEnabled = enabled) }
+                        actions.onFaceBlendshapesToggled(enabled)
+                    }
+                )
+                Spacer(Modifier.height(6.dp))
+                Text("Intent Clutch", style = MaterialTheme.typography.bodyMedium)
+                Spacer(Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    com.aeroflow.core.model.IntentClutchMode.entries.forEach { clutch ->
+                        FilterChip(
+                            selected = s.intentClutchMode == clutch,
+                            onClick = {
+                                actions.onUpdateSettings { it.copy(intentClutchMode = clutch) }
+                                actions.onIntentClutchChanged(clutch)
+                            },
+                            label = {
+                                Text(
+                                    when (clutch) {
+                                        com.aeroflow.core.model.IntentClutchMode.OFF -> "Off"
+                                        com.aeroflow.core.model.IntentClutchMode.PALM_FACING -> "Palm"
+                                        com.aeroflow.core.model.IntentClutchMode.GAZE_FORWARD -> "Gaze"
+                                        com.aeroflow.core.model.IntentClutchMode.EYEBROW_HOLD -> "Brow"
+                                    }
+                                )
+                            }
+                        )
+                    }
+                }
+                Spacer(Modifier.height(6.dp))
+                LabeledSliderRow(
+                    title = "Blink Refractory Cooldown",
+                    valueText = "${s.blinkMinRefractoryMs} ms",
+                    value = s.blinkMinRefractoryMs.toFloat(),
+                    valueRange = 150f..600f,
+                    onValueChange = { v ->
+                        val ms = v.toLong()
+                        actions.onUpdateSettings { it.copy(blinkMinRefractoryMs = ms) }
+                        actions.onBlinkRefractoryChanged(ms)
+                    }
+                )
+            }
+        }
+
+        // Live Monitor & PiP
+        item {
+            GlassCard {
+                SectionHeader(
+                    title = "Live Monitor & PiP",
+                    subtitle = "Floating mini-monitor and native Picture-in-Picture"
+                )
+                Spacer(Modifier.height(6.dp))
+                ToggleRow(
+                    title = "Floating Mini-Monitor",
+                    subtitle = "Draggable camera preview overlay on top of other apps",
+                    checked = s.floatingMonitorEnabled,
+                    onCheckedChange = { enabled ->
+                        actions.onUpdateSettings { it.copy(floatingMonitorEnabled = enabled) }
+                        actions.onFloatingMonitorToggled(enabled)
+                    }
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    listOf("Small", "Medium", "Large").forEachIndexed { idx, label ->
+                        FilterChip(
+                            selected = s.floatingMonitorSizeIndex == idx,
+                            onClick = {
+                                actions.onUpdateSettings { it.copy(floatingMonitorSizeIndex = idx) }
+                                actions.onFloatingMonitorSizeChanged(idx)
+                            },
+                            label = { Text(label) }
+                        )
+                    }
+                }
+                LabeledSliderRow(
+                    title = "Mini-Monitor Opacity",
+                    valueText = "${(s.floatingMonitorOpacity * 100).toInt()}%",
+                    value = s.floatingMonitorOpacity,
+                    valueRange = 0.3f..1.0f,
+                    onValueChange = { v ->
+                        actions.onUpdateSettings { it.copy(floatingMonitorOpacity = v) }
+                        actions.onFloatingMonitorOpacityChanged(v)
+                    }
+                )
+                ToggleRow(
+                    title = "Auto-Enter PiP",
+                    subtitle = "Automatically shrink Live Monitor into PiP on Home gesture",
+                    checked = s.pipAutoEnterEnabled,
+                    onCheckedChange = { enabled ->
+                        actions.onUpdateSettings { it.copy(pipAutoEnterEnabled = enabled) }
+                        actions.onPipAutoEnterToggled(enabled)
+                    }
+                )
+            }
+        }
+
+        // Thermal & Battery Guard
+        item {
+            GlassCard {
+                SectionHeader(
+                    title = "Thermal & Battery Guard",
+                    subtitle = "Protects Helio G85 temperature and battery life"
+                )
+                Spacer(Modifier.height(6.dp))
+                ToggleRow(
+                    title = "Enable Thermal Guard",
+                    subtitle = "Slows secondary Fusion cadence when warm or low battery",
+                    checked = s.thermalGuardEnabled,
+                    onCheckedChange = { enabled ->
+                        actions.onUpdateSettings { it.copy(thermalGuardEnabled = enabled) }
+                        actions.onThermalGuardToggled(enabled)
+                    }
+                )
+                LabeledSliderRow(
+                    title = "Low Battery Threshold",
+                    valueText = "${s.lowBatteryThresholdPct}%",
+                    value = s.lowBatteryThresholdPct.toFloat(),
+                    valueRange = 5f..40f,
+                    onValueChange = { v ->
+                        val pct = v.toInt()
+                        actions.onUpdateSettings { it.copy(lowBatteryThresholdPct = pct) }
+                        actions.onLowBatteryThresholdChanged(pct)
+                    }
+                )
+            }
+        }
+
         // Diagnostics
         item {
             val d = state.diagnostics

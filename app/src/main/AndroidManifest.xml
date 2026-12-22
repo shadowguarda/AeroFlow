@@ -38,9 +38,10 @@
 
         <activity
             android:name=".MainActivity"
-            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden"
+            android:configChanges="screenSize|smallestScreenSize|screenLayout|orientation|keyboardHidden|uiMode"
             android:exported="true"
-            android:screenOrientation="portrait" />
+            android:resizeableActivity="true"
+            android:supportsPictureInPicture="true" />
 
         <!-- Dynamic launcher icon aliases controlled by AppIconManager -->
         <activity-alias

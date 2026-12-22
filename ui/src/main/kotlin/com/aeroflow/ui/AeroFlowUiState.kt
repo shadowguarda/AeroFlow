@@ -1,6 +1,7 @@
 package com.aeroflow.ui
 
 import android.graphics.drawable.Drawable
+import androidx.compose.runtime.Composable
 import com.aeroflow.core.model.ActionConfig
 import com.aeroflow.core.model.AppIconVariant
 import com.aeroflow.core.model.AppProfile
@@ -8,13 +9,20 @@ import com.aeroflow.core.model.AppSettings
 import com.aeroflow.core.model.BuiltInGesture
 import com.aeroflow.core.model.CustomGestureDefinition
 import com.aeroflow.core.model.DiagnosticMetrics
+import com.aeroflow.core.model.FaceBlendshapeState
 import com.aeroflow.core.model.GestureEvent
 import com.aeroflow.core.model.GestureMapping
 import com.aeroflow.core.model.GestureMode
 import com.aeroflow.core.model.HandFrame
+import com.aeroflow.core.model.HeadPoseState
 import com.aeroflow.core.model.HysteresisState
+import com.aeroflow.core.model.IntentClutchMode
+import com.aeroflow.core.model.ModelAssetStatus
+import com.aeroflow.core.model.OverlayLayerConfig
 import com.aeroflow.core.model.PerformancePreset
 import com.aeroflow.core.model.Point3D
+import com.aeroflow.core.model.PoseFrame
+import com.aeroflow.core.model.TrackingMode
 
 enum class AeroFlowTab(val label: String) {
     HOME("Home"),
@@ -22,6 +30,12 @@ enum class AeroFlowTab(val label: String) {
     STUDIO("Studio"),
     PROFILES("Profiles"),
     SETTINGS("Settings")
+}
+
+enum class HandsFreePresetType(val label: String, val mode: TrackingMode) {
+    COOKING("Cooking / Eating", TrackingMode.HEAD),
+    READING("Reading", TrackingMode.FACE_EXPRESSION),
+    WORKOUT("Workout", TrackingMode.POSE)
 }
 
 data class PermissionStatus(
@@ -79,7 +93,17 @@ data class AeroFlowUiState(
     val hysteresisState: HysteresisState = HysteresisState.IDLE,
     val fingertipTrail: List<Point3D> = emptyList(),
     val pinchDistanceRatio: Float = 1f,
-    val appIconLoader: ((String) -> Drawable?)? = null
+    val appIconLoader: ((String) -> Drawable?)? = null,
+    // Phase 3 multi-modal tracking & Live Monitor
+    val headPoseState: HeadPoseState? = null,
+    val faceBlendshapeState: FaceBlendshapeState? = null,
+    val poseFrame: PoseFrame? = null,
+    val modelAssetStatus: ModelAssetStatus = ModelAssetStatus(handReady = true, faceReady = false, poseReady = false),
+    val signalQualityScore: Float = 1f,
+    val signalQualityHint: String? = null,
+    val clutchEngaged: Boolean = true,
+    val isLiveMonitorFullscreen: Boolean = false,
+    val cameraPreviewSlot: (@Composable () -> Unit)? = null
 )
 
 /**
@@ -134,4 +158,23 @@ interface AeroFlowUiActions {
     // Phase 2 appearance & haptics
     fun onAppIconChanged(variant: AppIconVariant) {}
     fun onHapticsToggled(enabled: Boolean) {}
+
+    // Phase 3 multi-modal tracking, Live Monitor, PiP, & Thermal Guard
+    fun onTrackingModeChanged(mode: TrackingMode) {}
+    fun onRecenterNeutralPose() {}
+    fun onOpenLiveMonitor() {}
+    fun onCloseLiveMonitor() {}
+    fun onEnterPip() {}
+    fun onToggleCameraFacing() {}
+    fun onOverlayLayerConfigChanged(config: OverlayLayerConfig) {}
+    fun onApplyHandsFreePreset(preset: HandsFreePresetType) {}
+    fun onFloatingMonitorToggled(enabled: Boolean) {}
+    fun onFloatingMonitorOpacityChanged(opacity: Float) {}
+    fun onFloatingMonitorSizeChanged(sizeIndex: Int) {}
+    fun onPipAutoEnterToggled(enabled: Boolean) {}
+    fun onFaceBlendshapesToggled(enabled: Boolean) {}
+    fun onIntentClutchChanged(mode: IntentClutchMode) {}
+    fun onThermalGuardToggled(enabled: Boolean) {}
+    fun onLowBatteryThresholdChanged(pct: Int) {}
+    fun onBlinkRefractoryChanged(ms: Long) {}
 }

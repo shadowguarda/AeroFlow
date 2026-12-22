@@ -22,6 +22,9 @@ import android.widget.TextView
  * - Subtle top-edge luminous border (`#8B5CF6` → `#38BDF8` accent hairline)
  * - 8dp spacing rhythm & crisp typography
  * - Smooth spring-like scale/alpha transition between bubble and expanded control pill
+ * - Subtle auto-dim when idle
+ * - Multi-modal tracker badge (`H` / `Hd` / `F` / `P` / `H+Hd`), quick mode cycle,
+ *   Recenter Neutral Pose, Open Live Monitor, Pause/Resume, and Air Mouse toggle
  */
 class FloatingControlPanelView(
     context: Context,
@@ -34,6 +37,9 @@ class FloatingControlPanelView(
         fun onToggleSmartScroll()
         fun onToggleAirMouse()
         fun onOpenQuickSettings()
+        fun onCycleTrackingMode() {}
+        fun onRecenterNeutralPose() {}
+        fun onOpenLiveMonitor() {}
         fun onExpandedChanged(expanded: Boolean) {}
     }
 
@@ -42,6 +48,7 @@ class FloatingControlPanelView(
 
     private var accentColor: Int = ACCENT_BLUE
     private var panelOpacity: Float = 0.92f
+    private var isDimmed: Boolean = false
     private var bubbleSizeDp: Float = 48f
 
     private var isRunning: Boolean = true
@@ -49,16 +56,22 @@ class FloatingControlPanelView(
     private var smartScrollEnabled: Boolean = true
     private var airMouseEnabled: Boolean = false
     private var cameraActive: Boolean = false
+    private var trackerShortCode: String = "H"
 
     private val bubbleContainer: FrameLayout
     private val bubbleDot: View
+    private val bubbleModeLabel: TextView
     private val panelContainer: LinearLayout
 
     private val cameraStatusDot: View
+    private val trackerBadge: TextView
     private val gestureReadout: TextView
     private val profileChip: TextView
     private val startStopButton: TextView
     private val pauseResumeButton: TextView
+    private val modeCycleChip: TextView
+    private val recenterChip: TextView
+    private val monitorChip: TextView
     private val smartScrollChip: TextView
     private val airMouseChip: TextView
     private val quickSettingsButton: TextView
@@ -83,10 +96,24 @@ class FloatingControlPanelView(
                 setColor(accentColor)
             }
         }
-        val dotSize = dpToPx(12f).toInt()
+        val dotSize = dpToPx(8f).toInt()
         bubbleContainer.addView(
             bubbleDot,
-            LayoutParams(dotSize, dotSize, Gravity.CENTER)
+            LayoutParams(dotSize, dotSize, Gravity.TOP or Gravity.END).apply {
+                topMargin = dpToPx(6f).toInt()
+                marginEnd = dpToPx(6f).toInt()
+            }
+        )
+        bubbleModeLabel = TextView(context).apply {
+            text = trackerShortCode
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+            setTypeface(typeface, Typeface.BOLD)
+            gravity = Gravity.CENTER
+        }
+        bubbleContainer.addView(
+            bubbleModeLabel,
+            LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.CENTER)
         )
         addView(bubbleContainer, createBubbleLayoutParams())
 
@@ -107,7 +134,7 @@ class FloatingControlPanelView(
             pivotY = 0f
         }
 
-        // Header row: camera dot + title + active profile chip + collapse button
+        // Header row: camera dot + tracker badge + title + active profile chip + collapse button
         val headerRow = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -116,21 +143,46 @@ class FloatingControlPanelView(
         cameraStatusDot = View(context).apply {
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
-                setColor(Color.parseColor("#64748B"))
+                setColor(Color.parseColor("#EF4444"))
             }
         }
         val camDotSize = dpToPx(8f).toInt()
         headerRow.addView(
             cameraStatusDot,
             LinearLayout.LayoutParams(camDotSize, camDotSize).apply {
-                marginEnd = dpToPx(8f).toInt()
+                marginEnd = dpToPx(6f).toInt()
+            }
+        )
+
+        trackerBadge = TextView(context).apply {
+            text = trackerShortCode
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f)
+            setTypeface(typeface, Typeface.BOLD)
+            val px = dpToPx(6f).toInt()
+            val py = dpToPx(1.5f).toInt()
+            setPadding(px, py, px, py)
+            background = buildPillDrawable(
+                fillColor = Color.argb(120, 139, 92, 246),
+                strokeColor = Color.argb(165, 56, 189, 248),
+                cornerRadiusDp = 99f
+            )
+            setOnClickListener { callbacks.onCycleTrackingMode() }
+        }
+        headerRow.addView(
+            trackerBadge,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                marginEnd = dpToPx(6f).toInt()
             }
         )
 
         val titleView = TextView(context).apply {
             text = "AeroFlow"
             setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             setTypeface(typeface, Typeface.BOLD)
             letterSpacing = 0.02f
         }
@@ -142,14 +194,14 @@ class FloatingControlPanelView(
         profileChip = TextView(context).apply {
             text = "Default"
             setTextColor(Color.parseColor("#E0F2FE"))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f)
             setTypeface(typeface, Typeface.BOLD)
-            val px = dpToPx(8f).toInt()
-            val py = dpToPx(2.5f).toInt()
+            val px = dpToPx(7f).toInt()
+            val py = dpToPx(2f).toInt()
             setPadding(px, py, px, py)
             background = buildPillDrawable(
-                fillColor = Color.argb(56, 139, 92, 246),
-                strokeColor = Color.argb(140, 139, 92, 246),
+                fillColor = Color.argb(52, 56, 189, 248),
+                strokeColor = Color.argb(125, 56, 189, 248),
                 cornerRadiusDp = 99f
             )
         }
@@ -159,7 +211,7 @@ class FloatingControlPanelView(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply {
-                marginEnd = dpToPx(6f).toInt()
+                marginEnd = dpToPx(4f).toInt()
             }
         )
 
@@ -180,11 +232,11 @@ class FloatingControlPanelView(
             text = "Gesture: Ready"
             setTextColor(Color.parseColor("#E2E8F0"))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
-            setPadding(0, dpToPx(8f).toInt(), 0, dpToPx(8f).toInt())
+            setPadding(0, dpToPx(7f).toInt(), 0, dpToPx(7f).toInt())
         }
         panelContainer.addView(gestureReadout)
 
-        // Primary controls row: Start/Stop & Pause/Resume (8dp rhythm)
+        // Primary controls row: Start/Stop & Pause/Resume
         val primaryRow = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
         }
@@ -197,7 +249,7 @@ class FloatingControlPanelView(
         primaryRow.addView(
             startStopButton,
             LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                marginEnd = dpToPx(8f).toInt()
+                marginEnd = dpToPx(6f).toInt()
             }
         )
         primaryRow.addView(
@@ -206,10 +258,42 @@ class FloatingControlPanelView(
         )
         panelContainer.addView(primaryRow)
 
-        // Secondary toggles row: Smart Scroll, Air Mouse, Settings (8dp top spacing)
+        // Quick multi-modal row: Mode Cycle, Recenter Neutral Pose, Live Monitor
+        val multiModalRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, dpToPx(6f).toInt(), 0, 0)
+        }
+        modeCycleChip = createChipButton("Mode: H") {
+            callbacks.onCycleTrackingMode()
+        }
+        recenterChip = createChipButton("Recenter") {
+            callbacks.onRecenterNeutralPose()
+        }
+        monitorChip = createChipButton("Monitor") {
+            callbacks.onOpenLiveMonitor()
+        }
+        multiModalRow.addView(
+            modeCycleChip,
+            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginEnd = dpToPx(5f).toInt()
+            }
+        )
+        multiModalRow.addView(
+            recenterChip,
+            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginEnd = dpToPx(5f).toInt()
+            }
+        )
+        multiModalRow.addView(
+            monitorChip,
+            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        )
+        panelContainer.addView(multiModalRow)
+
+        // Secondary toggles row: Smart Scroll, Air Mouse, Prefs
         val togglesRow = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
-            setPadding(0, dpToPx(8f).toInt(), 0, 0)
+            setPadding(0, dpToPx(6f).toInt(), 0, 0)
         }
         smartScrollChip = createChipButton("Scroll") {
             callbacks.onToggleSmartScroll()
@@ -223,13 +307,13 @@ class FloatingControlPanelView(
         togglesRow.addView(
             smartScrollChip,
             LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                marginEnd = dpToPx(6f).toInt()
+                marginEnd = dpToPx(5f).toInt()
             }
         )
         togglesRow.addView(
             airMouseChip,
             LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                marginEnd = dpToPx(6f).toInt()
+                marginEnd = dpToPx(5f).toInt()
             }
         )
         togglesRow.addView(
@@ -238,7 +322,7 @@ class FloatingControlPanelView(
         )
         panelContainer.addView(togglesRow)
 
-        val panelWidth = dpToPx(232f).toInt()
+        val panelWidth = dpToPx(248f).toInt()
         addView(
             panelContainer,
             LayoutParams(panelWidth, LayoutParams.WRAP_CONTENT)
@@ -250,8 +334,24 @@ class FloatingControlPanelView(
     fun setExpanded(expanded: Boolean) {
         if (isExpanded == expanded) return
         isExpanded = expanded
+        if (expanded) setDimmed(false)
         animateTransition(expanded)
         callbacks.onExpandedChanged(expanded)
+    }
+
+    fun setDimmed(dimmed: Boolean) {
+        if (isDimmed == dimmed) return
+        isDimmed = dimmed
+        val targetAlpha = if (dimmed) (panelOpacity * 0.50f).coerceAtLeast(0.28f) else panelOpacity
+        animate().alpha(targetAlpha).setDuration(220L).start()
+    }
+
+    fun updateTrackerShortCode(shortCode: String) {
+        val clean = shortCode.ifBlank { "H" }
+        trackerShortCode = clean
+        bubbleModeLabel.text = clean
+        trackerBadge.text = clean
+        modeCycleChip.text = "Mode: $clean"
     }
 
     private fun animateTransition(expanded: Boolean) {
@@ -311,7 +411,9 @@ class FloatingControlPanelView(
         this.panelOpacity = opacity.coerceIn(0.35f, 1.0f)
         this.bubbleSizeDp = bubbleSizeDp.coerceIn(36f, 76f)
         this.accentColor = accentColor
-        alpha = this.panelOpacity
+        if (!isDimmed) {
+            alpha = this.panelOpacity
+        }
         bubbleContainer.layoutParams = createBubbleLayoutParams()
         refreshVisualState()
     }
@@ -346,19 +448,22 @@ class FloatingControlPanelView(
 
     private fun refreshVisualState() {
         val dotColor = when {
-            !isRunning -> Color.parseColor("#64748B")
+            !isRunning -> Color.parseColor("#EF4444")
             isPaused -> Color.parseColor("#F59E0B")
             cameraActive -> Color.parseColor("#10B981")
             else -> accentColor
         }
         (bubbleDot.background as? GradientDrawable)?.setColor(dotColor)
         (cameraStatusDot.background as? GradientDrawable)?.setColor(
-            if (cameraActive) Color.parseColor("#10B981") else Color.parseColor("#64748B")
+            if (cameraActive) Color.parseColor("#10B981") else Color.parseColor("#EF4444")
         )
 
         startStopButton.text = if (isRunning) "Stop" else "Start"
         pauseResumeButton.text = if (isPaused) "Resume" else "Pause"
 
+        styleChip(modeCycleChip, false)
+        styleChip(recenterChip, false)
+        styleChip(monitorChip, false)
         styleChip(smartScrollChip, smartScrollEnabled)
         styleChip(airMouseChip, airMouseEnabled)
         styleChip(quickSettingsButton, false)
@@ -380,7 +485,7 @@ class FloatingControlPanelView(
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
             setTypeface(typeface, Typeface.BOLD)
             gravity = Gravity.CENTER
-            val py = dpToPx(7f).toInt()
+            val py = dpToPx(6.5f).toInt()
             setPadding(dpToPx(8f).toInt(), py, dpToPx(8f).toInt(), py)
             background = buildPillDrawable(
                 fillColor = Color.argb(52, 255, 255, 255),
@@ -394,10 +499,10 @@ class FloatingControlPanelView(
     private fun createChipButton(text: String, onClick: () -> Unit): TextView {
         return TextView(context).apply {
             this.text = text
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
             setTypeface(typeface, Typeface.BOLD)
             gravity = Gravity.CENTER
-            val py = dpToPx(6f).toInt()
+            val py = dpToPx(5.5f).toInt()
             setPadding(dpToPx(4f).toInt(), py, dpToPx(4f).toInt(), py)
             setOnClickListener { onClick() }
         }
@@ -408,10 +513,6 @@ class FloatingControlPanelView(
         return LayoutParams(sizePx, sizePx)
     }
 
-    /**
-     * Lightweight AMOLED Liquid Glass drawable:
-     * Base translucent `#0B0B12` fill + subtle `#8B5CF6` → `#38BDF8` luminous top-edge hairline.
-     */
     private fun buildLiquidGlassDrawable(
         fillColor: Int,
         cornerRadiusDp: Float,
@@ -432,8 +533,8 @@ class FloatingControlPanelView(
         val luminousTop = GradientDrawable(
             GradientDrawable.Orientation.LEFT_RIGHT,
             intArrayOf(
-                Color.argb(175, 139, 92, 246), // #8B5CF6 purple
-                Color.argb(185, 56, 189, 248)  // #38BDF8 electric blue
+                Color.argb(175, 139, 92, 246),
+                Color.argb(185, 56, 189, 248)
             )
         ).apply {
             shape = GradientDrawable.RECTANGLE
@@ -471,7 +572,7 @@ class FloatingControlPanelView(
     )
 
     companion object {
-        val GLASS_FILL_COLOR: Int = Color.parseColor("#E40B0B12") // ~90% translucent #0B0B12
+        val GLASS_FILL_COLOR: Int = Color.parseColor("#E40B0B12")
         val ACCENT_PURPLE: Int = Color.parseColor("#8B5CF6")
         val ACCENT_BLUE: Int = Color.parseColor("#38BDF8")
     }

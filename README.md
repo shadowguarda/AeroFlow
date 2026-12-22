@@ -52,13 +52,21 @@ Tuned for budget and mid-range Android devices (e.g., Helio G85 / 4 GB RAM):
 - **Air Mouse & Overlay:** 150ms anti-jitter pinch cursor X/Y freeze window, sticky dead zone, velocity acceleration curve, `CursorStyle.NEON`, sleek AMOLED Liquid Glass floating panel, and toggleable `HapticFeedbackHelper` ticks.
 - **Flagship UI:** AMOLED `#000000` Liquid Glass cards (zero heavy `RenderEffect` blur), pulsing hero status ring, fingertip velocity trail & pinch-distance arc on `LiveSkeletonCanvas`, real installed app icons in Profiles, and `App Icon` / `Haptics` controls in Settings.
 
+## Phase 3 Upgrades (`v1.2.0-dev`)
+
+- **Multi-Modal Tracking (`TrackerRouter`):** Switch between **Hand** (`H`), **Head** (`Hd`), **Face & Eye** (`F`), **Pose Lite** (`P`), and **Fusion** (`H+Hd` — Hand every frame + cadenced Head/Face every `2`/`3`/`4` frames).
+- **Live Monitor & PiP:** Single shared CameraX preview stream supporting an **Embedded Monitor Card** on Home, a YouTube-style **Fullscreen Monitor** (portrait & landscape, auto-hide HUD, `Fit`/`Fill`, `Mirror`, layer chips), a **Floating Mini-Monitor** overlay (3 snap sizes, opacity, magnetic edge snap, privacy dot), and **Native Picture-in-Picture** with auto-enter.
+- **Unified Movement Catcher:** Adaptive `OneEuroFilter`, relative neutral head calibration ("Center Head"), intent clutch gate, refractory blink guard (`220ms`), temporal confirmation window, context-aware cooldowns, and Custom Studio Signal Quality Meter.
+- **Quick Settings Tile & Hands-Free Presets:** Control AeroFlow from the notification shade via `AeroFlowTileService`, and apply one-tap profiles for **Cooking/Eating**, **Reading**, and **Workout**.
+- **Thermal & Battery Guard:** Steps down secondary fusion cadence or warns automatically under thermal pressure or low battery.
+
 ## MediaPipe Model Setup
 
-AeroFlow bundles the official MediaPipe float16 Hand Landmarker model at `app/src/main/assets/hand_landmarker.task` (~7.5 MiB). To download or refresh it:
+AeroFlow bundles all 3 official MediaPipe float16 models (~16.55 MiB total) in `app/src/main/assets/` (`hand_landmarker.task`, `face_landmarker.task`, `pose_landmarker_lite.task`). To download or refresh them:
 
 ```bash
-chmod +x scripts/download_hand_landmarker.sh
-./scripts/download_hand_landmarker.sh
+chmod +x scripts/download_models.sh
+./scripts/download_models.sh
 ```
 
 ## Build & Test

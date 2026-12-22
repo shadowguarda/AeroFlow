@@ -258,4 +258,49 @@ class AccessibilityUnitTests {
         controller.onHandLost()
         assertFalse(controller.state.value.active)
     }
+
+    @Test
+    fun handsFreePresets_containExpectedTrackingModesAndMappings() {
+        val presets = HandsFreePresets.allPresets(updatedAtMs = 1234L)
+        assertEquals(3, presets.size)
+
+        val cooking = HandsFreePresets.findById(HandsFreePresets.PRESET_COOKING_ID)
+        assertNotNull(cooking)
+        assertEquals(com.aeroflow.core.model.TrackingMode.HEAD, cooking!!.preferredTrackingMode)
+        assertTrue(cooking.mappings.any { it.gesture == GestureIdentifier.BuiltIn(BuiltInGesture.HEAD_NOD_DOWN) && it.action.actionType == ActionType.SCROLL_DOWN })
+        assertTrue(cooking.mappings.any { it.gesture == GestureIdentifier.BuiltIn(BuiltInGesture.HEAD_SHAKE_LEFT) && it.action.actionType == ActionType.BACK })
+        assertTrue(cooking.mappings.any { it.gesture == GestureIdentifier.BuiltIn(BuiltInGesture.WINK_RIGHT) && it.action.actionType == ActionType.MEDIA_PLAY_PAUSE })
+
+        val reading = HandsFreePresets.findById(HandsFreePresets.PRESET_READING_ID)
+        assertNotNull(reading)
+        assertEquals(com.aeroflow.core.model.TrackingMode.FACE_EXPRESSION, reading!!.preferredTrackingMode)
+        assertTrue(reading.mappings.any { it.gesture == GestureIdentifier.BuiltIn(BuiltInGesture.WINK_RIGHT) && it.action.actionType == ActionType.PAGE_SCROLL })
+        assertTrue(reading.mappings.any { it.gesture == GestureIdentifier.BuiltIn(BuiltInGesture.LONG_BLINK) && it.action.actionType == ActionType.MEDIA_PLAY_PAUSE })
+        assertTrue(reading.mappings.any { it.gesture == GestureIdentifier.BuiltIn(BuiltInGesture.EYEBROW_RAISE) && it.action.actionType == ActionType.QUICK_SETTINGS })
+
+        val workout = HandsFreePresets.findById(HandsFreePresets.PRESET_WORKOUT_ID)
+        assertNotNull(workout)
+        assertEquals(com.aeroflow.core.model.TrackingMode.POSE, workout!!.preferredTrackingMode)
+        assertTrue(workout.mappings.any { it.gesture == GestureIdentifier.BuiltIn(BuiltInGesture.ARM_RAISE_RIGHT) && it.action.actionType == ActionType.MEDIA_NEXT })
+        assertTrue(workout.mappings.any { it.gesture == GestureIdentifier.BuiltIn(BuiltInGesture.POSTURE_ABSENT) && it.action.actionType == ActionType.MEDIA_PLAY_PAUSE })
+
+        // Verify unique IDs across all preset mappings
+        val allMappingIds = presets.flatMap { it.mappings }.map { it.id }
+        assertEquals(allMappingIds.size, allMappingIds.toSet().size)
+    }
+
+    @Test
+    fun handsFreePresets_contextAwareSmartScrollTuning() {
+        val cookingCfg = HandsFreePresets.smartScrollConfigForProfile(HandsFreePresets.cookingEatingProfile())
+        val readingCfg = HandsFreePresets.smartScrollConfigForProfile(HandsFreePresets.readingProfile())
+        val workoutCfg = HandsFreePresets.smartScrollConfigForProfile(HandsFreePresets.workoutProfile())
+        val defaultCfg = HandsFreePresets.smartScrollConfigForProfile(null)
+
+        assertTrue(cookingCfg.enabled)
+        assertFalse(cookingCfg.autoReelsSwipeMode)
+        assertTrue(readingCfg.enabled)
+        assertTrue(readingCfg.speedMultiplier < cookingCfg.speedMultiplier)
+        assertFalse(workoutCfg.enabled)
+        assertTrue(defaultCfg.enabled)
+    }
 }

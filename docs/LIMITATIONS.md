@@ -75,3 +75,19 @@ AeroFlow is built strictly with public Android APIs (no root, no Xposed, no hidd
 - **OEM launcher caching (`<activity-alias>`):**
   - Switching AeroFlow's app icon uses `PackageManager.setComponentEnabledSetting(..., DONT_KILL_APP)`. Some OEM launchers (MIUI/HyperOS, One UI, ColorOS, Nova/Lawnchair) cache shortcut icons aggressively and may take **2–10 seconds**—or require returning to the home screen or reopening the app drawer—before displaying the updated icon.
   - On certain launchers, pinning a shortcut or adding AeroFlow to a folder may temporarily reset its icon badge after an alias switch.
+
+## 8. Phase 3 Multi-Modal & Preview Surface Constraints
+
+- **Picture-in-Picture (PiP) limitations (API 26+):**
+  - Native PiP requires Android 8.0 (API 26+), and `setAutoEnterEnabled(true)` is only available on **Android 12+ (API 31+)**; older devices must trigger PiP manually from `onUserLeaveHint()`.
+  - Gesture navigation bars, OEM split-screen/floating-window overrides (MIUI/HyperOS, ColorOS), and launcher swipe-home animations can briefly clip, stall, or dismiss the PiP window.
+  - Some OEMs allow users to disable PiP per-app in System Settings; AeroFlow cannot force PiP when disabled.
+- **Fusion mode CPU, RAM, and thermal cost:**
+  - Running `HandLandmarker` and `FaceLandmarker` concurrently increases CPU/GPU load, memory footprint, and battery drain compared to single-mode tracking.
+  - On mid/low-range SoCs (e.g., **Helio G85 / Mali-G52 MC2, 4 GB RAM**), expect lower FPS and earlier thermal throttling in `FUSION` mode. AeroFlow mitigates this by running the secondary tracker on a reduced cadence (`secondaryCadenceDivisor`) and auto-throttling under `ThermalGuardState`.
+- **Face Blendshapes low-light & eyewear sensitivity:**
+  - Eye-blink, wink, and brow-raise blendshapes rely on fine eyelid and brow geometry. Dim lighting, strong screen glare on eyeglasses, heavy frames, hats, or off-axis camera angles can suppress blink confidence or cause asymmetric wink false positives.
+  - Keep `blinkMinRefractoryMs` (default `220 ms`) enabled to avoid double-triggering on natural blinks.
+- **Floating camera preview overlays (`SYSTEM_ALERT_WINDOW`):**
+  - Displaying a live floating mini-monitor above other apps requires `SYSTEM_ALERT_WINDOW` and consumes additional GPU composition bandwidth on top of the active foreground app.
+  - Some secure/banking apps and Android 12+ untrusted-touch protections may obscure, hide, or block touches passing behind overlays. Use the smallest comfortable mini-monitor size or disable it once gestures are calibrated.

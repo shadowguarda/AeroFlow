@@ -39,6 +39,7 @@ import com.aeroflow.ui.screens.CalibrationWizardScreen
 import com.aeroflow.ui.screens.CustomStudioScreen
 import com.aeroflow.ui.screens.GesturesScreen
 import com.aeroflow.ui.screens.HomeScreen
+import com.aeroflow.ui.screens.LiveMonitorFullscreenScreen
 import com.aeroflow.ui.screens.ProfilesScreen
 import com.aeroflow.ui.screens.SettingsScreen
 import com.aeroflow.ui.theme.AeroFlowTheme
@@ -65,6 +66,15 @@ fun AeroFlowRoot(
             val msg = state.statusBannerMessage ?: return@LaunchedEffect
             snackbarHostState.showSnackbar(msg)
             actions.onDismissBanner()
+        }
+
+        if (state.isLiveMonitorFullscreen) {
+            LiveMonitorFullscreenScreen(
+                state = state,
+                actions = actions,
+                modifier = modifier
+            )
+            return@AeroFlowTheme
         }
 
         if (state.showCalibrationWizard) {

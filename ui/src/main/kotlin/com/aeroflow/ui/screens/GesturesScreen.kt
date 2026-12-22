@@ -126,6 +126,9 @@ fun GesturesScreen(
                         GestureCategory.STATIC_POSE -> "Static"
                         GestureCategory.DYNAMIC_MOTION -> "Dynamic"
                         GestureCategory.ADVANCED -> "Advanced"
+                        GestureCategory.HEAD -> "Head"
+                        GestureCategory.FACE -> "Face / Eye"
+                        GestureCategory.POSE -> "Pose"
                     }
                     FilterChip(
                         selected = selectedCategory == cat,

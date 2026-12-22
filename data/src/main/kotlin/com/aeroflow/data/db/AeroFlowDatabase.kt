@@ -11,7 +11,7 @@ import androidx.room.RoomDatabase
         AppProfileEntity::class,
         GestureHistoryEntity::class
     ],
-    version = 1,
+    version = 2,
     exportSchema = false
 )
 abstract class AeroFlowDatabase : RoomDatabase() {

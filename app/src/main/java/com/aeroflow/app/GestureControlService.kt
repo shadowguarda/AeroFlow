@@ -9,6 +9,7 @@ import android.content.IntentFilter
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
+import androidx.camera.view.PreviewView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.LifecycleService
 import androidx.lifecycle.lifecycleScope
@@ -18,6 +19,8 @@ import com.aeroflow.core.model.ActionType
 import com.aeroflow.core.model.AppProfile
 import com.aeroflow.core.model.AppSettings
 import com.aeroflow.core.model.DiagnosticMetrics
+import com.aeroflow.core.model.TrackingMode
+import com.aeroflow.overlay.AeroFlowTileBridge
 import com.aeroflow.overlay.GestureServiceNotification
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.combine
@@ -25,13 +28,13 @@ import kotlinx.coroutines.launch
 
 /**
  * Foreground camera service (`foregroundServiceType="camera"`) that drives the live
- * offline pipeline:
+ * offline multi-modal pipeline:
  *
- * `CameraXHandTracker.handFrames` → `AeroFlowGestureEngine.processHandFrames`
+ * `CameraXHandTracker.trackingFrames` → `AeroFlowGestureEngine.processTrackingFrame`
  * → `ActionMappingResolver` (using active foreground `AppProfile`)
  * → `AeroFlowActionDispatcher.dispatch` + `GestureHistoryRepository.record`.
  *
- * Immediately releases CameraX and closes MediaPipe when stopped or destroyed.
+ * Immediately releases CameraX, detaches overlays, and closes MediaPipe runners on destroy.
  */
 class GestureControlService : LifecycleService() {
 
@@ -47,6 +50,10 @@ class GestureControlService : LifecycleService() {
     @Volatile
     private var isPaused: Boolean = false
 
+    @Volatile
+    private var lastEffectiveMode: TrackingMode = TrackingMode.HAND
+
+    private var floatingPreviewView: PreviewView? = null
     private val lastTriggeredMsByKey = mutableMapOf<String, Long>()
 
     private val notificationActionReceiver = object : BroadcastReceiver() {
@@ -61,6 +68,9 @@ class GestureControlService : LifecycleService() {
                 GestureServiceNotification.ACTION_PAUSE_RESUME -> {
                     togglePauseInternal()
                 }
+                AeroFlowTileBridge.ACTION_TOGGLE_FROM_TILE -> {
+                    togglePauseInternal()
+                }
             }
         }
     }
@@ -73,6 +83,7 @@ class GestureControlService : LifecycleService() {
         val filter = IntentFilter().apply {
             addAction(GestureServiceNotification.ACTION_STOP)
             addAction(GestureServiceNotification.ACTION_PAUSE_RESUME)
+            addAction(AeroFlowTileBridge.ACTION_TOGGLE_FROM_TILE)
         }
         ContextCompat.registerReceiver(
             this,
@@ -113,10 +124,18 @@ class GestureControlService : LifecycleService() {
             // Receiver was already unregistered
         }
 
+        detachFloatingMonitorPreview()
         container.actionDispatcher.stopContinuousScroll()
+        container.overlayManager.hideFloatingMonitor()
         container.overlayManager.hide()
         container.setServicePaused(false)
         container.setActiveLifecycleOwner(null)
+
+        AeroFlowTileBridge.updateState(
+            running = false,
+            paused = false,
+            modeLabel = lastEffectiveMode.displayName
+        )
 
         container.appScope.launch {
             container.cameraTracker.stop()
@@ -187,10 +206,21 @@ class GestureControlService : LifecycleService() {
     }
 
     private fun startPipeline() {
-        // 1. Observe settings & profiles
+        // 1. Observe settings, profiles & foreground package
         pipelineJobs += lifecycleScope.launch {
             currentSettings = container.settingsRepository.getSettings()
             currentProfiles = container.profileRepository.getAllProfiles()
+            lastEffectiveMode = resolveEffectiveTrackingMode()
+
+            container.cameraTracker.setTrackingMode(
+                mode = lastEffectiveMode,
+                blendshapesEnabled = currentSettings.faceBlendshapesEnabled ||
+                    lastEffectiveMode == TrackingMode.FACE_EXPRESSION
+            )
+            container.cameraTracker.setThermalGuardConfig(
+                enabled = currentSettings.thermalGuardEnabled,
+                lowBatteryThresholdPct = currentSettings.lowBatteryThresholdPct
+            )
 
             val startResult = container.cameraTracker.start(
                 preset = currentSettings.performancePreset,
@@ -202,10 +232,12 @@ class GestureControlService : LifecycleService() {
                 stopSelf()
             }
 
-            if (currentSettings.overlayConfig.enabled && container.overlayManager.canDrawOverlays()) {
-                container.overlayManager.show(currentSettings.overlayConfig)
-                updateOverlayState()
-            }
+            syncOverlays()
+            AeroFlowTileBridge.updateState(
+                running = true,
+                paused = isPaused,
+                modeLabel = lastEffectiveMode.displayName
+            )
 
             launch {
                 container.settingsRepository.observeSettings().collect { updated ->
@@ -214,13 +246,8 @@ class GestureControlService : LifecycleService() {
                         updated.mirrorCamera != currentSettings.mirrorCamera
                     currentSettings = updated
 
-                    if (updated.overlayConfig.enabled && container.overlayManager.canDrawOverlays()) {
-                        container.overlayManager.show(updated.overlayConfig)
-                        container.overlayManager.updateConfig(updated.overlayConfig)
-                    } else {
-                        container.overlayManager.hide()
-                    }
-                    updateOverlayState()
+                    applyEffectiveTrackingMode()
+                    syncOverlays()
 
                     if (presetChanged) {
                         container.cameraTracker.updatePreset(updated.performancePreset)
@@ -236,26 +263,34 @@ class GestureControlService : LifecycleService() {
             launch {
                 container.profileRepository.observeProfiles().collect { profiles ->
                     currentProfiles = profiles
+                    applyEffectiveTrackingMode()
+                    refreshNotification()
+                }
+            }
+
+            launch {
+                ServiceBridge.foregroundPackage.collect {
+                    applyEffectiveTrackingMode()
                     refreshNotification()
                 }
             }
         }
 
-        // 2. Feed camera frames into gesture engine
+        // 2. Feed unified multi-modal frames into Movement Catcher engine
         pipelineJobs += lifecycleScope.launch {
-            container.cameraTracker.handFrames.collect { frames ->
-                if (isPaused) return@collect
-                if (frames.isEmpty()) {
+            container.cameraTracker.trackingFrames.collect { frame ->
+                if (isPaused || frame == null) return@collect
+                if (frame.mode == TrackingMode.HAND && frame.handFrame == null) {
                     container.actionDispatcher.onHandLost()
                 }
-                container.gestureEngine.processHandFrames(frames)
-                if (currentSettings.overlayConfig.showSkeleton) {
-                    container.overlayManager.updateHandSkeleton(frames)
+                container.gestureEngine.processTrackingFrame(frame)
+                if (currentSettings.overlayConfig.showSkeleton && frame.handFrame != null) {
+                    container.overlayManager.updateHandSkeleton(listOf(frame.handFrame!!))
                 }
             }
         }
 
-        // 3. Dispatch recognized gestures via active profile + record history
+        // 3. Dispatch recognized gestures via active profile + record history + haptics
         pipelineJobs += lifecycleScope.launch {
             container.gestureEngine.gestureEvents.collect { event ->
                 if (isPaused) return@collect
@@ -326,6 +361,81 @@ class GestureControlService : LifecycleService() {
         }
     }
 
+    private fun resolveEffectiveTrackingMode(): TrackingMode {
+        val activeProfile = resolveActiveProfile()
+        return activeProfile?.preferredTrackingMode ?: currentSettings.trackingMode
+    }
+
+    private fun applyEffectiveTrackingMode() {
+        val mode = resolveEffectiveTrackingMode()
+        if (mode != lastEffectiveMode) {
+            lastEffectiveMode = mode
+            container.cameraTracker.setTrackingMode(
+                mode = mode,
+                blendshapesEnabled = currentSettings.faceBlendshapesEnabled ||
+                    mode == TrackingMode.FACE_EXPRESSION
+            )
+            container.overlayManager.updateTrackerModeShortCode(mode.shortCode)
+            AeroFlowTileBridge.updateState(
+                running = true,
+                paused = isPaused,
+                modeLabel = mode.displayName
+            )
+        }
+    }
+
+    private fun syncOverlays() {
+        if (!container.overlayManager.canDrawOverlays()) {
+            container.overlayManager.hide()
+            detachFloatingMonitorPreview()
+            container.overlayManager.hideFloatingMonitor()
+            return
+        }
+
+        if (currentSettings.overlayConfig.enabled) {
+            container.overlayManager.show(currentSettings.overlayConfig)
+            container.overlayManager.updateConfig(currentSettings.overlayConfig)
+        } else {
+            container.overlayManager.hide()
+        }
+
+        if (currentSettings.floatingMonitorEnabled) {
+            container.overlayManager.showFloatingMonitor(
+                opacity = currentSettings.floatingMonitorOpacity,
+                sizeIndex = currentSettings.floatingMonitorSizeIndex
+            )
+            attachFloatingMonitorPreview()
+        } else {
+            detachFloatingMonitorPreview()
+            container.overlayManager.hideFloatingMonitor()
+        }
+
+        updateOverlayState()
+    }
+
+    private fun attachFloatingMonitorPreview() {
+        if (floatingPreviewView != null) return
+        ContextCompat.getMainExecutor(this).execute {
+            if (!currentSettings.floatingMonitorEnabled || floatingPreviewView != null) return@execute
+            val pv = PreviewView(this).apply {
+                implementationMode = PreviewView.ImplementationMode.COMPATIBLE
+                scaleType = PreviewView.ScaleType.FILL_CENTER
+            }
+            floatingPreviewView = pv
+            container.overlayManager.attachFloatingMonitorPreview(pv)
+            container.attachPreviewSurface(pv.surfaceProvider)
+        }
+    }
+
+    private fun detachFloatingMonitorPreview() {
+        val pv = floatingPreviewView ?: return
+        floatingPreviewView = null
+        container.detachPreviewSurface()
+        pv.post {
+            (pv.parent as? android.view.ViewGroup)?.removeView(pv)
+        }
+    }
+
     private fun updateOverlayState() {
         container.overlayManager.updateServiceState(
             running = true,
@@ -336,14 +446,17 @@ class GestureControlService : LifecycleService() {
         )
     }
 
-    private fun resolveActiveProfileName(pkg: String? = ServiceBridge.foregroundPackage.value): String {
-        val active = ActionMappingResolver.selectActiveProfile(
+    private fun resolveActiveProfile(pkg: String? = ServiceBridge.foregroundPackage.value): AppProfile? {
+        return ActionMappingResolver.selectActiveProfile(
             foregroundPackage = pkg,
             profiles = currentProfiles,
             autoSwitchEnabled = currentSettings.autoSwitchProfiles,
             manualActiveProfileId = currentSettings.activeProfileId
         )
-        return active?.name ?: "Default"
+    }
+
+    private fun resolveActiveProfileName(pkg: String? = ServiceBridge.foregroundPackage.value): String {
+        return resolveActiveProfile(pkg)?.name ?: "Default"
     }
 
     companion object {

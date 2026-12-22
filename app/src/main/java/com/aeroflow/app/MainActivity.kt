@@ -1,32 +1,48 @@
 package com.aeroflow.app
 
 import android.Manifest
+import android.app.PictureInPictureParams
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
+import android.util.Rational
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.camera.view.PreviewView
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.aeroflow.core.model.ActionConfig
+import com.aeroflow.core.model.AppIconVariant
 import com.aeroflow.core.model.AppProfile
 import com.aeroflow.core.model.AppSettings
 import com.aeroflow.core.model.BuiltInGesture
 import com.aeroflow.core.model.CustomGestureDefinition
 import com.aeroflow.core.model.GestureMapping
 import com.aeroflow.core.model.GestureMode
+import com.aeroflow.core.model.IntentClutchMode
+import com.aeroflow.core.model.LiveMonitorScaleMode
+import com.aeroflow.core.model.OverlayLayerConfig
 import com.aeroflow.core.model.PerformancePreset
+import com.aeroflow.core.model.TrackingMode
 import com.aeroflow.ui.AeroFlowRoot
 import com.aeroflow.ui.AeroFlowUiActions
+import com.aeroflow.ui.HandsFreePresetType
 
 /**
  * Main entry-point Activity hosting [AeroFlowRoot] wired directly to [MainViewModel],
- * real Android runtime permission launchers, and system settings intents.
+ * real Android runtime permission launchers, native Picture-in-Picture (PiP), and
+ * the single shared CameraX [PreviewView] slot.
  */
 class MainActivity : ComponentActivity() {
 
@@ -157,27 +173,137 @@ class MainActivity : ComponentActivity() {
 
         override fun onDismissBanner() = viewModel.dismissBanner()
 
-        override fun onAppIconChanged(variant: com.aeroflow.core.model.AppIconVariant) =
+        // Phase 2
+        override fun onAppIconChanged(variant: AppIconVariant) =
             viewModel.setAppIconVariant(variant)
 
         override fun onHapticsToggled(enabled: Boolean) = viewModel.setHapticsEnabled(enabled)
+
+        // Phase 3
+        override fun onTrackingModeChanged(mode: TrackingMode) = viewModel.setTrackingMode(mode)
+        override fun onRecenterNeutralPose() = viewModel.recenterNeutralPose()
+        override fun onOpenLiveMonitor() = viewModel.setLiveMonitorFullscreen(true)
+        override fun onCloseLiveMonitor() = viewModel.setLiveMonitorFullscreen(false)
+        override fun onEnterPip() = enterPipMode()
+        override fun onToggleCameraFacing() = viewModel.toggleCameraFacing()
+        override fun onOverlayLayerConfigChanged(config: OverlayLayerConfig) =
+            viewModel.updateOverlayLayerConfig(config)
+
+        override fun onApplyHandsFreePreset(preset: HandsFreePresetType) =
+            viewModel.applyHandsFreePreset(preset)
+
+        override fun onFloatingMonitorToggled(enabled: Boolean) =
+            viewModel.setFloatingMonitorEnabled(enabled)
+
+        override fun onFloatingMonitorOpacityChanged(opacity: Float) =
+            viewModel.setFloatingMonitorOpacity(opacity)
+
+        override fun onFloatingMonitorSizeChanged(sizeIndex: Int) =
+            viewModel.setFloatingMonitorSize(sizeIndex)
+
+        override fun onPipAutoEnterToggled(enabled: Boolean) =
+            viewModel.setPipAutoEnterEnabled(enabled)
+
+        override fun onFaceBlendshapesToggled(enabled: Boolean) =
+            viewModel.setFaceBlendshapesEnabled(enabled)
+
+        override fun onIntentClutchChanged(mode: IntentClutchMode) =
+            viewModel.setIntentClutchMode(mode)
+
+        override fun onThermalGuardToggled(enabled: Boolean) =
+            viewModel.setThermalGuardEnabled(enabled)
+
+        override fun onLowBatteryThresholdChanged(pct: Int) =
+            viewModel.setLowBatteryThresholdPct(pct)
+
+        override fun onBlinkRefractoryChanged(ms: Long) = viewModel.setBlinkMinRefractoryMs(ms)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        handleIntentExtras(intent)
 
         setContent {
             val state by viewModel.uiState.collectAsStateWithLifecycle()
+            val scaleMode = state.settings.liveMonitorOverlayConfig.scaleMode
+
+            val previewSlot = remember(scaleMode) {
+                @androidx.compose.runtime.Composable {
+                    val context = LocalContext.current
+                    val previewView = remember(context) {
+                        PreviewView(context).apply {
+                            implementationMode = PreviewView.ImplementationMode.COMPATIBLE
+                        }
+                    }
+                    previewView.scaleType = when (scaleMode) {
+                        LiveMonitorScaleMode.FIT -> PreviewView.ScaleType.FIT_CENTER
+                        LiveMonitorScaleMode.FILL -> PreviewView.ScaleType.FILL_CENTER
+                    }
+
+                    DisposableEffect(previewView) {
+                        container.attachPreviewSurface(previewView.surfaceProvider)
+                        onDispose {
+                            container.detachPreviewSurface()
+                        }
+                    }
+
+                    AndroidView(
+                        factory = { previewView },
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+            }
+
             AeroFlowRoot(
-                state = state,
+                state = state.copy(cameraPreviewSlot = previewSlot),
                 actions = uiActions
             )
         }
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleIntentExtras(intent)
+    }
+
     override fun onResume() {
         super.onResume()
         viewModel.refreshPermissions()
+    }
+
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        val state = viewModel.uiState.value
+        if (state.isLiveMonitorFullscreen &&
+            state.settings.pipAutoEnterEnabled &&
+            container.cameraTracker.isRunning.value
+        ) {
+            enterPipMode()
+        }
+    }
+
+    private fun handleIntentExtras(intent: Intent?) {
+        if (intent?.getBooleanExtra(EXTRA_OPEN_LIVE_MONITOR, false) == true) {
+            viewModel.setLiveMonitorFullscreen(true)
+        }
+    }
+
+    private fun enterPipMode() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val params = PictureInPictureParams.Builder()
+                .setAspectRatio(Rational(9, 16))
+                .build()
+            runCatching {
+                enterPictureInPictureMode(params)
+            }.onFailure {
+                viewModel.showBanner("Picture-in-Picture is unavailable on this device.")
+            }
+        }
+    }
+
+    companion object {
+        const val EXTRA_OPEN_LIVE_MONITOR = "com.aeroflow.app.extra.OPEN_LIVE_MONITOR"
     }
 }

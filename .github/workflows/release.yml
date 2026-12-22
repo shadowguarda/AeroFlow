@@ -27,10 +27,10 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Ensure Hand Landmarker model asset
+      - name: Ensure MediaPipe offline model assets
         run: |
-          chmod +x scripts/download_hand_landmarker.sh
-          ./scripts/download_hand_landmarker.sh
+          chmod +x scripts/download_models.sh
+          ./scripts/download_models.sh
 
       - name: Make gradlew executable
         run: chmod +x gradlew

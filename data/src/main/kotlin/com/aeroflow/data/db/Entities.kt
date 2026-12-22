@@ -96,7 +96,8 @@ data class AppProfileEntity(
     val smartScrollConfigJson: String = "{}",
     val airMouseEnabled: Boolean = false,
     val mappingsJson: String = "[]",
-    val updatedAtMs: Long = 0L
+    val updatedAtMs: Long = 0L,
+    val preferredTrackingMode: String? = null
 ) {
     fun toDomain(): AppProfile {
         val packages = runCatching {
@@ -105,6 +106,9 @@ data class AppProfileEntity(
         val mappings = runCatching {
             aeroJson.decodeFromString<List<GestureMapping>>(mappingsJson)
         }.getOrDefault(emptyList())
+        val trackingMode = preferredTrackingMode?.let { raw ->
+            runCatching { com.aeroflow.core.model.TrackingMode.valueOf(raw) }.getOrNull()
+        }
         return AppProfile(
             id = id,
             name = name,
@@ -114,7 +118,8 @@ data class AppProfileEntity(
             smartScrollEnabled = smartScrollEnabled,
             airMouseEnabled = airMouseEnabled,
             mappings = mappings,
-            updatedAtMs = updatedAtMs
+            updatedAtMs = updatedAtMs,
+            preferredTrackingMode = trackingMode
         )
     }
 
@@ -135,7 +140,8 @@ data class AppProfileEntity(
                 smartScrollConfigJson = aeroJson.encodeToString(smartScrollConfig),
                 airMouseEnabled = profile.airMouseEnabled,
                 mappingsJson = aeroJson.encodeToString(profile.mappings),
-                updatedAtMs = profile.updatedAtMs
+                updatedAtMs = profile.updatedAtMs,
+                preferredTrackingMode = profile.preferredTrackingMode?.name
             )
         }
     }

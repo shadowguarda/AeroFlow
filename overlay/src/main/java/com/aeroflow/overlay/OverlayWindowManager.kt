@@ -1,5 +1,6 @@
 package com.aeroflow.overlay
 
+import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Color
@@ -12,7 +13,9 @@ import android.util.DisplayMetrics
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewGroup
 import android.view.WindowManager
+import android.view.animation.DecelerateInterpolator
 import com.aeroflow.core.model.AirMouseState
 import com.aeroflow.core.model.DiagnosticMetrics
 import com.aeroflow.core.model.HandFrame
@@ -26,7 +29,8 @@ import kotlin.math.abs
 /**
  * Manages AeroFlow's `TYPE_APPLICATION_OVERLAY` windows:
  * 1. **Air Mouse Cursor Overlay**: non-touchable, smooth accelerated cursor with pinch pulse feedback.
- * 2. **Floating Control Panel Overlay**: draggable bubble ↔ compact glass-style control panel.
+ * 2. **Floating Control Panel Overlay**: draggable bubble ↔ compact Liquid Glass pill with magnetic snap-to-edge & auto-dim.
+ * 3. **Floating Live Mini-Monitor Overlay**: draggable, resizable 3-snap-size shared camera preview container with privacy dot, magnetic snap-to-edge & auto-dim.
  *
  * Safely guards all `WindowManager` operations with [Settings.canDrawOverlays] and main-thread dispatch.
  */
@@ -47,6 +51,9 @@ class OverlayWindowManager(
     private val _isShowing = MutableStateFlow(false)
     override val isShowing: StateFlow<Boolean> = _isShowing.asStateFlow()
 
+    private val _isFloatingMonitorShowing = MutableStateFlow(false)
+    val isFloatingMonitorShowing: StateFlow<Boolean> = _isFloatingMonitorShowing.asStateFlow()
+
     private val _cursorNormalized = MutableStateFlow(0.5f to 0.5f)
     val cursorNormalized: StateFlow<Pair<Float, Float>> = _cursorNormalized.asStateFlow()
 
@@ -57,6 +64,7 @@ class OverlayWindowManager(
     private var cursorStyle: CursorStyle = CursorStyle.NEON
     private var accentColor: Int = Color.parseColor("#38BDF8")
     private var autoHideTimeoutMs: Long = DEFAULT_AUTO_HIDE_TIMEOUT_MS
+    private var idleDimTimeoutMs: Long = DEFAULT_IDLE_DIM_TIMEOUT_MS
 
     private var cursorView: AirMouseCursorView? = null
     private var cursorParams: WindowManager.LayoutParams? = null
@@ -64,14 +72,36 @@ class OverlayWindowManager(
     private var panelView: FloatingControlPanelView? = null
     private var panelParams: WindowManager.LayoutParams? = null
 
+    private var monitorView: FloatingMonitorView? = null
+    private var monitorParams: WindowManager.LayoutParams? = null
+    private var monitorOpacity: Float = 0.92f
+    private var monitorSizeIndex: Int = 1
+    private var pendingMonitorPreview: View? = null
+    private var monitorCallbacks: FloatingMonitorView.MonitorCallbacks = object : FloatingMonitorView.MonitorCallbacks {
+        override fun onExpandFullscreen() {}
+        override fun onClose() { hideFloatingMonitor() }
+    }
+
     private var lastIsRunning: Boolean = true
     private var lastIsPaused: Boolean = false
     private var lastCameraActive: Boolean = false
     private var lastSmartScrollEnabled: Boolean = true
     private var lastAirMouseEnabled: Boolean = false
+    private var lastTrackerShortCode: String = "H"
 
     private val autoHideRunnable = Runnable {
         panelView?.setExpanded(false)
+        panelView?.setDimmed(true)
+    }
+
+    private val panelDimRunnable = Runnable {
+        if (panelView?.isExpanded == false) {
+            panelView?.setDimmed(true)
+        }
+    }
+
+    private val monitorDimRunnable = Runnable {
+        monitorView?.setDimmed(true)
     }
 
     fun canDrawOverlays(): Boolean = Settings.canDrawOverlays(context)
@@ -93,9 +123,12 @@ class OverlayWindowManager(
         accentColor = color
         runOnMain {
             cursorView?.accentColor = color
-            panelView?.updateStyle(currentConfig.opacity, currentConfig.bubbleSizeDp, color)
+            panelView?.updateStyle(currentConfig.opacity, config.bubbleSizeDpOrDefault(), color)
         }
     }
+
+    private val config: OverlayConfig get() = currentConfig
+    private fun OverlayConfig.bubbleSizeDpOrDefault(): Float = bubbleSizeDp
 
     fun setAutoHideTimeoutMs(timeoutMs: Long) {
         autoHideTimeoutMs = timeoutMs.coerceAtLeast(0L)
@@ -110,6 +143,20 @@ class OverlayWindowManager(
         hapticFeedbackHelper.setEnabled(enabled)
     }
 
+    fun updateTrackerModeShortCode(shortCode: String) {
+        val clean = shortCode.ifBlank { "H" }
+        lastTrackerShortCode = clean
+        AeroFlowTileBridge.updateState(
+            running = lastIsRunning,
+            paused = lastIsPaused,
+            modeLabel = clean
+        )
+        runOnMain {
+            panelView?.updateTrackerShortCode(clean)
+            monitorView?.setModeShortCode(clean)
+        }
+    }
+
     fun updateServiceState(
         running: Boolean,
         paused: Boolean,
@@ -122,6 +169,7 @@ class OverlayWindowManager(
         lastCameraActive = cameraActive
         lastSmartScrollEnabled = smartScrollEnabled
         lastAirMouseEnabled = airMouseEnabled
+        AeroFlowTileBridge.updateState(running, paused, lastTrackerShortCode)
         runOnMain {
             panelView?.updateServiceState(
                 running = running,
@@ -130,6 +178,7 @@ class OverlayWindowManager(
                 smartScrollEnabled = smartScrollEnabled,
                 airMouseEnabled = airMouseEnabled
             )
+            monitorView?.setCameraActive(cameraActive && running && !paused)
             cursorView?.visibility = if (currentConfig.showCursor && airMouseEnabled) {
                 View.VISIBLE
             } else {
@@ -147,6 +196,90 @@ class OverlayWindowManager(
         return move.normalizedX to move.normalizedY
     }
 
+    // -------------------------------------------------------------------------
+    // Floating Live Mini-Monitor API
+    // -------------------------------------------------------------------------
+
+    fun setFloatingMonitorCallbacks(
+        onExpandFullscreen: () -> Unit,
+        onClose: () -> Unit = { hideFloatingMonitor() },
+        onSizeChanged: (Int) -> Unit = {}
+    ) {
+        monitorCallbacks = object : FloatingMonitorView.MonitorCallbacks {
+            override fun onExpandFullscreen() = onExpandFullscreen()
+            override fun onClose() {
+                hideFloatingMonitor()
+                onClose()
+            }
+            override fun onSizeChanged(sizeIndex: Int) {
+                monitorSizeIndex = sizeIndex
+                onSizeChanged(sizeIndex)
+            }
+        }
+    }
+
+    fun showFloatingMonitor(opacity: Float = monitorOpacity, sizeIndex: Int = monitorSizeIndex) {
+        monitorOpacity = opacity.coerceIn(0.30f, 1.0f)
+        monitorSizeIndex = sizeIndex.coerceIn(0, 2)
+        if (!canDrawOverlays() || windowManager == null) return
+        runOnMain {
+            ensureMonitorAttached()
+            monitorView?.setMonitorOpacity(monitorOpacity)
+            monitorView?.setMonitorSize(monitorSizeIndex)
+            monitorView?.setCameraActive(lastCameraActive && lastIsRunning && !lastIsPaused)
+            monitorView?.setModeShortCode(lastTrackerShortCode)
+            pendingMonitorPreview?.let {
+                monitorView?.attachPreviewView(it)
+                pendingMonitorPreview = null
+            }
+            _isFloatingMonitorShowing.value = monitorView != null
+            scheduleMonitorDim()
+        }
+    }
+
+    fun hideFloatingMonitor() {
+        runOnMain {
+            mainHandler.removeCallbacks(monitorDimRunnable)
+            safeRemoveView(monitorView)
+            monitorView = null
+            monitorParams = null
+            _isFloatingMonitorShowing.value = false
+        }
+    }
+
+    fun setFloatingMonitorOpacity(opacity: Float) {
+        monitorOpacity = opacity.coerceIn(0.30f, 1.0f)
+        runOnMain {
+            monitorView?.setMonitorOpacity(monitorOpacity)
+            scheduleMonitorDim()
+        }
+    }
+
+    fun setFloatingMonitorSize(sizeIndex: Int) {
+        monitorSizeIndex = sizeIndex.coerceIn(0, 2)
+        runOnMain {
+            monitorView?.setMonitorSize(monitorSizeIndex)
+            scheduleMonitorDim()
+        }
+    }
+
+    fun getFloatingMonitorSurfaceContainer(): ViewGroup? = monitorView?.previewContainer
+
+    fun attachFloatingMonitorPreview(previewView: View) {
+        runOnMain {
+            val view = monitorView
+            if (view != null) {
+                view.attachPreviewView(previewView)
+            } else {
+                pendingMonitorPreview = previewView
+            }
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // OverlayControllerPort
+    // -------------------------------------------------------------------------
+
     override fun show(config: OverlayConfig) {
         currentConfig = config
         if (!config.enabled || !canDrawOverlays() || windowManager == null) {
@@ -157,19 +290,26 @@ class OverlayWindowManager(
             ensurePanelAttached()
             applyConfigInternal(config)
             _isShowing.value = (cursorView != null || panelView != null)
+            schedulePanelDim()
         }
     }
 
     override fun hide() {
         runOnMain {
             mainHandler.removeCallbacks(autoHideRunnable)
+            mainHandler.removeCallbacks(panelDimRunnable)
+            mainHandler.removeCallbacks(monitorDimRunnable)
             safeRemoveView(cursorView)
             safeRemoveView(panelView)
+            safeRemoveView(monitorView)
             cursorView = null
             cursorParams = null
             panelView = null
             panelParams = null
+            monitorView = null
+            monitorParams = null
             _isShowing.value = false
+            _isFloatingMonitorShowing.value = false
         }
     }
 
@@ -207,8 +347,6 @@ class OverlayWindowManager(
     }
 
     override fun updateHandSkeleton(frames: List<HandFrame>) {
-        // Lightweight overlay mode keeps GPU usage minimal on budget devices.
-        // Hand count updates camera status indicator implicitly when frames are non-empty.
         val hasHand = frames.isNotEmpty()
         if (hasHand != lastCameraActive) {
             lastCameraActive = hasHand
@@ -220,6 +358,7 @@ class OverlayWindowManager(
                     smartScrollEnabled = lastSmartScrollEnabled,
                     airMouseEnabled = lastAirMouseEnabled
                 )
+                monitorView?.setCameraActive(hasHand && lastIsRunning && !lastIsPaused)
             }
         }
     }
@@ -232,13 +371,23 @@ class OverlayWindowManager(
     }
 
     override fun updateMetrics(metrics: DiagnosticMetrics) {
+        val shortCode = metrics.activeTrackingMode.shortCode
+        if (shortCode != lastTrackerShortCode) {
+            lastTrackerShortCode = shortCode
+        }
         runOnMain {
             panelView?.updateActiveProfile(metrics.activeProfileName)
+            panelView?.updateTrackerShortCode(shortCode)
+            monitorView?.setModeShortCode(shortCode)
             if (currentConfig.showGestureLabel && metrics.lastGesture.isNotBlank()) {
                 panelView?.updateGestureLabel(metrics.lastGesture, metrics.lastGestureConfidence)
             }
         }
     }
+
+    // -------------------------------------------------------------------------
+    // Window attachment helpers
+    // -------------------------------------------------------------------------
 
     private fun applyConfigInternal(config: OverlayConfig) {
         cursorView?.apply {
@@ -249,6 +398,7 @@ class OverlayWindowManager(
             visibility = if (config.showCursor && lastAirMouseEnabled) View.VISIBLE else View.GONE
         }
         panelView?.updateStyle(config.opacity, config.bubbleSizeDp, accentColor)
+        panelView?.updateTrackerShortCode(lastTrackerShortCode)
         panelView?.updateServiceState(
             running = lastIsRunning,
             paused = lastIsPaused,
@@ -323,11 +473,27 @@ class OverlayWindowManager(
                 panelCallbacks.onOpenQuickSettings()
             }
 
+            override fun onCycleTrackingMode() {
+                scheduleAutoHideIfExpanded()
+                panelCallbacks.onCycleTrackingMode()
+            }
+
+            override fun onRecenterNeutralPose() {
+                scheduleAutoHideIfExpanded()
+                panelCallbacks.onRecenterNeutralPose()
+            }
+
+            override fun onOpenLiveMonitor() {
+                panelView?.setExpanded(false)
+                panelCallbacks.onOpenLiveMonitor()
+            }
+
             override fun onExpandedChanged(expanded: Boolean) {
                 if (expanded) {
                     scheduleAutoHideIfExpanded()
                 } else {
                     mainHandler.removeCallbacks(autoHideRunnable)
+                    schedulePanelDim()
                 }
                 panelCallbacks.onExpandedChanged(expanded)
             }
@@ -335,6 +501,7 @@ class OverlayWindowManager(
 
         val view = FloatingControlPanelView(context, wrappedCallbacks).apply {
             updateStyle(currentConfig.opacity, currentConfig.bubbleSizeDp, accentColor)
+            updateTrackerShortCode(lastTrackerShortCode)
         }
 
         val params = WindowManager.LayoutParams(
@@ -346,10 +513,88 @@ class OverlayWindowManager(
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
-            x = 24
+            x = EDGE_MARGIN_PX
             y = 260
         }
 
+        attachDraggableEdgeSnapListener(
+            view = view,
+            params = params,
+            onInteractionStart = {
+                view.setDimmed(false)
+                mainHandler.removeCallbacks(panelDimRunnable)
+            },
+            onTap = { view.toggleExpanded() },
+            onDragFinished = {
+                schedulePanelDim()
+                if (view.isExpanded) scheduleAutoHideIfExpanded()
+            }
+        )
+
+        try {
+            windowManager.addView(view, params)
+            panelView = view
+            panelParams = params
+        } catch (_: Throwable) {
+            panelView = null
+            panelParams = null
+        }
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    private fun ensureMonitorAttached() {
+        if (monitorView != null || windowManager == null) return
+
+        val view = FloatingMonitorView(context, monitorCallbacks).apply {
+            setMonitorOpacity(monitorOpacity)
+            setMonitorSize(monitorSizeIndex)
+            setCameraActive(lastCameraActive && lastIsRunning && !lastIsPaused)
+            setModeShortCode(lastTrackerShortCode)
+        }
+
+        val (screenW, _) = getScreenSizePx()
+        val params = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            x = (screenW - 420).coerceAtLeast(EDGE_MARGIN_PX)
+            y = 220
+        }
+
+        attachDraggableEdgeSnapListener(
+            view = view,
+            params = params,
+            onInteractionStart = {
+                view.setDimmed(false)
+                mainHandler.removeCallbacks(monitorDimRunnable)
+            },
+            onTap = { scheduleMonitorDim() },
+            onDragFinished = { scheduleMonitorDim() }
+        )
+
+        try {
+            windowManager.addView(view, params)
+            monitorView = view
+            monitorParams = params
+        } catch (_: Throwable) {
+            monitorView = null
+            monitorParams = null
+        }
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    private fun attachDraggableEdgeSnapListener(
+        view: View,
+        params: WindowManager.LayoutParams,
+        onInteractionStart: () -> Unit,
+        onTap: () -> Unit,
+        onDragFinished: () -> Unit
+    ) {
         var downRawX = 0f
         var downRawY = 0f
         var startParamX = 0
@@ -359,6 +604,7 @@ class OverlayWindowManager(
         view.setOnTouchListener { _, event ->
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
+                    onInteractionStart()
                     downRawX = event.rawX
                     downRawY = event.rawY
                     startParamX = params.x
@@ -382,23 +628,37 @@ class OverlayWindowManager(
                 }
                 MotionEvent.ACTION_UP -> {
                     if (!dragged) {
-                        view.toggleExpanded()
+                        onTap()
                     } else {
-                        scheduleAutoHideIfExpanded()
+                        snapHorizontallyToNearestEdge(view, params)
+                        onDragFinished()
                     }
                     true
                 }
                 else -> false
             }
         }
+    }
 
-        try {
-            windowManager.addView(view, params)
-            panelView = view
-            panelParams = params
-        } catch (_: Throwable) {
-            panelView = null
-            panelParams = null
+    private fun snapHorizontallyToNearestEdge(view: View, params: WindowManager.LayoutParams) {
+        val (screenW, _) = getScreenSizePx()
+        val viewW = view.width.coerceAtLeast(1)
+        val centerX = params.x + viewW / 2
+        val targetX = if (centerX < screenW / 2) {
+            EDGE_MARGIN_PX
+        } else {
+            (screenW - viewW - EDGE_MARGIN_PX).coerceAtLeast(EDGE_MARGIN_PX)
+        }
+        if (targetX == params.x) return
+
+        ValueAnimator.ofInt(params.x, targetX).apply {
+            duration = 200L
+            interpolator = DecelerateInterpolator()
+            addUpdateListener { anim ->
+                params.x = anim.animatedValue as Int
+                safeUpdateLayout(view, params)
+            }
+            start()
         }
     }
 
@@ -424,8 +684,23 @@ class OverlayWindowManager(
 
     private fun scheduleAutoHideIfExpanded() {
         mainHandler.removeCallbacks(autoHideRunnable)
+        panelView?.setDimmed(false)
         if (autoHideTimeoutMs > 0L && panelView?.isExpanded == true) {
             mainHandler.postDelayed(autoHideRunnable, autoHideTimeoutMs)
+        }
+    }
+
+    private fun schedulePanelDim() {
+        mainHandler.removeCallbacks(panelDimRunnable)
+        if (idleDimTimeoutMs > 0L && panelView?.isExpanded == false) {
+            mainHandler.postDelayed(panelDimRunnable, idleDimTimeoutMs)
+        }
+    }
+
+    private fun scheduleMonitorDim() {
+        mainHandler.removeCallbacks(monitorDimRunnable)
+        if (idleDimTimeoutMs > 0L && monitorView != null) {
+            mainHandler.postDelayed(monitorDimRunnable, idleDimTimeoutMs)
         }
     }
 
@@ -469,5 +744,7 @@ class OverlayWindowManager(
 
     companion object {
         const val DEFAULT_AUTO_HIDE_TIMEOUT_MS = 6000L
+        const val DEFAULT_IDLE_DIM_TIMEOUT_MS = 4500L
+        private const val EDGE_MARGIN_PX = 20
     }
 }

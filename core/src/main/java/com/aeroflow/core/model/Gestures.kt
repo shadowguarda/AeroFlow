@@ -6,7 +6,10 @@ import kotlinx.serialization.Serializable
 enum class GestureCategory {
     STATIC_POSE,
     DYNAMIC_MOTION,
-    ADVANCED
+    ADVANCED,
+    HEAD,
+    FACE,
+    POSE
 }
 
 @Serializable
@@ -248,6 +251,154 @@ enum class BuiltInGesture(
         experimental = true,
         defaultEnabled = false,
         description = "Requires Performance preset (2 hands moving together)"
+    ),
+
+    // Head pose gestures
+    HEAD_NOD_UP(
+        displayName = "Head Nod Up",
+        category = GestureCategory.HEAD,
+        mode = GestureMode.DYNAMIC_MOTION,
+        defaultEnabled = true,
+        description = "Upward pitch nod relative to calibrated neutral head pose"
+    ),
+    HEAD_NOD_DOWN(
+        displayName = "Head Nod Down",
+        category = GestureCategory.HEAD,
+        mode = GestureMode.DYNAMIC_MOTION,
+        defaultEnabled = true,
+        description = "Downward pitch nod relative to calibrated neutral head pose"
+    ),
+    HEAD_SHAKE_LEFT(
+        displayName = "Head Turn Left",
+        category = GestureCategory.HEAD,
+        mode = GestureMode.DYNAMIC_MOTION,
+        defaultEnabled = true,
+        description = "Leftward yaw turn relative to calibrated neutral head pose"
+    ),
+    HEAD_SHAKE_RIGHT(
+        displayName = "Head Turn Right",
+        category = GestureCategory.HEAD,
+        mode = GestureMode.DYNAMIC_MOTION,
+        defaultEnabled = true,
+        description = "Rightward yaw turn relative to calibrated neutral head pose"
+    ),
+    HEAD_TILT_LEFT(
+        displayName = "Head Tilt Left",
+        category = GestureCategory.HEAD,
+        mode = GestureMode.STATIC_POSE,
+        defaultEnabled = false,
+        description = "Sustained leftward roll tilt"
+    ),
+    HEAD_TILT_RIGHT(
+        displayName = "Head Tilt Right",
+        category = GestureCategory.HEAD,
+        mode = GestureMode.STATIC_POSE,
+        defaultEnabled = false,
+        description = "Sustained rightward roll tilt"
+    ),
+
+    // Face & Eye blendshape gestures
+    DOUBLE_BLINK(
+        displayName = "Double Blink",
+        category = GestureCategory.FACE,
+        mode = GestureMode.MULTI_STEP_SEQUENCE,
+        defaultEnabled = true,
+        description = "Two intentional blinks within refractory window"
+    ),
+    LONG_BLINK(
+        displayName = "Long Blink",
+        category = GestureCategory.FACE,
+        mode = GestureMode.STATIC_POSE,
+        defaultEnabled = false,
+        description = "Sustained intentional blink hold"
+    ),
+    WINK_LEFT(
+        displayName = "Wink Left",
+        category = GestureCategory.FACE,
+        mode = GestureMode.STATIC_POSE,
+        defaultEnabled = false,
+        description = "Left eye closed while right eye stays open"
+    ),
+    WINK_RIGHT(
+        displayName = "Wink Right",
+        category = GestureCategory.FACE,
+        mode = GestureMode.STATIC_POSE,
+        defaultEnabled = false,
+        description = "Right eye closed while left eye stays open"
+    ),
+    EYEBROW_RAISE(
+        displayName = "Eyebrow Raise",
+        category = GestureCategory.FACE,
+        mode = GestureMode.STATIC_POSE,
+        defaultEnabled = false,
+        description = "Intentional eyebrow lift above neutral baseline"
+    ),
+    JAW_OPEN_HOLD(
+        displayName = "Jaw Open Hold",
+        category = GestureCategory.FACE,
+        mode = GestureMode.STATIC_POSE,
+        experimental = true,
+        defaultEnabled = false,
+        description = "Experimental sustained jaw-open hold"
+    ),
+    SMILE_HOLD(
+        displayName = "Smile Hold",
+        category = GestureCategory.FACE,
+        mode = GestureMode.STATIC_POSE,
+        experimental = true,
+        defaultEnabled = false,
+        description = "Experimental sustained smile expression hold"
+    ),
+
+    // Pose Lite gestures
+    ARM_RAISE_LEFT(
+        displayName = "Raise Left Arm",
+        category = GestureCategory.POSE,
+        mode = GestureMode.STATIC_POSE,
+        defaultEnabled = false,
+        description = "Left wrist raised above shoulder level"
+    ),
+    ARM_RAISE_RIGHT(
+        displayName = "Raise Right Arm",
+        category = GestureCategory.POSE,
+        mode = GestureMode.STATIC_POSE,
+        defaultEnabled = false,
+        description = "Right wrist raised above shoulder level"
+    ),
+    LEAN_LEFT(
+        displayName = "Lean Left",
+        category = GestureCategory.POSE,
+        mode = GestureMode.STATIC_POSE,
+        defaultEnabled = false,
+        description = "Torso leaned left relative to neutral shoulders"
+    ),
+    LEAN_RIGHT(
+        displayName = "Lean Right",
+        category = GestureCategory.POSE,
+        mode = GestureMode.STATIC_POSE,
+        defaultEnabled = false,
+        description = "Torso leaned right relative to neutral shoulders"
+    ),
+    SHOULDER_SHRUG(
+        displayName = "Shoulder Shrug",
+        category = GestureCategory.POSE,
+        mode = GestureMode.DYNAMIC_MOTION,
+        defaultEnabled = false,
+        description = "Quick upward shrug of both shoulders"
+    ),
+    POSTURE_ABSENT(
+        displayName = "User Left Frame",
+        category = GestureCategory.POSE,
+        mode = GestureMode.STATIC_POSE,
+        defaultEnabled = false,
+        description = "Triggered when upper-body presence leaves the camera frame"
+    ),
+    POSTURE_RETURNED(
+        displayName = "User Returned",
+        category = GestureCategory.POSE,
+        mode = GestureMode.STATIC_POSE,
+        defaultEnabled = false,
+        description = "Triggered when upper-body presence returns to the camera frame"
     )
 }
 

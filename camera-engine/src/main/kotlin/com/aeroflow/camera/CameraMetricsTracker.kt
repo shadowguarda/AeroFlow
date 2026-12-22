@@ -1,6 +1,8 @@
 package com.aeroflow.camera
 
 import com.aeroflow.core.model.DiagnosticMetrics
+import com.aeroflow.core.model.ThermalGuardState
+import com.aeroflow.core.model.TrackingMode
 import kotlin.math.roundToLong
 
 /**
@@ -140,7 +142,12 @@ class CameraMetricsTracker(
         thermalStatus: String = "NORMAL",
         gpuDelegateActive: Boolean = false,
         lowLightDetected: Boolean = isLowLightDetected(),
-        exposureCompensationActive: Boolean = false
+        exposureCompensationActive: Boolean = false,
+        activeTrackingMode: TrackingMode = TrackingMode.HAND,
+        secondaryCadenceDivisor: Int = 1,
+        thermalState: ThermalGuardState = ThermalGuardState.NORMAL,
+        batteryPercent: Int = 100,
+        sessionUptimeMs: Long = 0L
     ): DiagnosticMetrics {
         val fps = currentFps(nowMs)
         val p50 = computePercentile(0.50f)
@@ -158,7 +165,12 @@ class CameraMetricsTracker(
             latencyP95Ms = p95,
             gpuDelegateActive = gpuDelegateActive,
             lowLightDetected = lowLightDetected,
-            exposureCompensationActive = exposureCompensationActive
+            exposureCompensationActive = exposureCompensationActive,
+            activeTrackingMode = activeTrackingMode,
+            secondaryCadenceDivisor = secondaryCadenceDivisor,
+            thermalState = thermalState,
+            batteryPercent = batteryPercent,
+            sessionUptimeMs = sessionUptimeMs
         )
     }
 

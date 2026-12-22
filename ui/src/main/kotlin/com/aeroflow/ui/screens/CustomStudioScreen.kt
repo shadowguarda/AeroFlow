@@ -151,8 +151,53 @@ fun CustomStudioScreen(
                     GlassCard(highlighted = state.recordingStatus.isRecording) {
                         SectionHeader(
                             title = "Recording Mode",
-                            subtitle = "Choose how new samples are captured"
+                            subtitle = "Choose how new samples are captured",
+                            trailing = {
+                                StatusPill(
+                                    label = state.settings.trackingMode.displayName,
+                                    active = true,
+                                    activeColor = glass.ambientBlue
+                                )
+                            }
                         )
+                        Spacer(Modifier.height(8.dp))
+                        val sq = state.signalQualityScore.coerceIn(0f, 1f)
+                        val sqColor = when {
+                            sq >= 0.7f -> glass.success
+                            sq >= 0.4f -> glass.warning
+                            else -> glass.danger
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                "Signal Quality",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = glass.subtleText
+                            )
+                            Text(
+                                "${(sq * 100).toInt()}%",
+                                style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+                                color = sqColor
+                            )
+                        }
+                        Spacer(Modifier.height(4.dp))
+                        LinearProgressIndicator(
+                            progress = { sq },
+                            modifier = Modifier.fillMaxWidth(),
+                            color = sqColor,
+                            trackColor = glass.pillBackground
+                        )
+                        if (!state.signalQualityHint.isNullOrBlank()) {
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                state.signalQualityHint,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = sqColor
+                            )
+                        }
                         Spacer(Modifier.height(8.dp))
                         Row(
                             modifier = Modifier.fillMaxWidth(),

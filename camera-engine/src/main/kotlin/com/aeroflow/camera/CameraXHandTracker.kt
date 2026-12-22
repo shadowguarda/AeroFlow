@@ -1,6 +1,7 @@
 package com.aeroflow.camera
 
 import android.content.Context
+import android.os.BatteryManager
 import android.os.Build
 import android.os.PowerManager
 import android.os.SystemClock
@@ -20,7 +21,11 @@ import androidx.lifecycle.LifecycleOwner
 import com.aeroflow.core.model.AppSettings
 import com.aeroflow.core.model.DiagnosticMetrics
 import com.aeroflow.core.model.HandFrame
+import com.aeroflow.core.model.ModelAssetStatus
 import com.aeroflow.core.model.PerformancePreset
+import com.aeroflow.core.model.ThermalGuardState
+import com.aeroflow.core.model.TrackingFrame
+import com.aeroflow.core.model.TrackingMode
 import com.aeroflow.core.ports.CameraEnginePort
 import com.aeroflow.core.util.AeroResult
 import kotlinx.coroutines.CancellationException
@@ -36,18 +41,18 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
-import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * Offline-first CameraX + MediaPipe [HandLandmarkerRunner] implementation of [CameraEnginePort].
+ * Offline-first CameraX + multi-modal MediaPipe (`Hand` / `Head` / `Face & Eye` / `Pose` / `Fusion`)
+ * implementation of [CameraEnginePort].
  *
  * Design highlights for mid-range devices (e.g. Helio G85 / 4 GB RAM):
- * - Single-thread analysis executor with [ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST] drops stale frames cleanly.
- * - `OUTPUT_IMAGE_FORMAT_RGBA_8888` with reused `Bitmap`, `ByteBuffer`, and `Matrix` buffers in [BitmapFrameConverter].
- * - Strict frame throttling aligned with [PerformancePreset] (`BATTERY_SAVER`, `BALANCED`, `PERFORMANCE`).
- * - Optional [Preview.SurfaceProvider] binding so preview renders only on Live Test / Calibration screens.
+ * - Single shared CameraX lifecycle (`ImageAnalysis` + optional `Preview`) — never double-opens camera.
+ * - Dynamic [attachPreviewSurface] / [detachPreviewSurface] allows Embedded Card, Fullscreen Monitor,
+ *   Floating Mini-Monitor, and Native PiP to swap/detach surfaces with zero camera stall.
+ * - [TrackerRouter] lazily runs ONLY the active model(s) and closes inactive runners on mode switch.
+ * - [ThermalAndBatteryGuard] + [FusionCadenceScheduler] step down secondary Head cadence under pressure.
  * - Zero background recording, zero image persistence, zero network uploads.
- * - Immediate camera, MediaPipe, and executor teardown when stopped.
  */
 class CameraXHandTracker(
     private val context: Context,
@@ -63,6 +68,9 @@ class CameraXHandTracker(
         onBufferOverflow = BufferOverflow.DROP_OLDEST
     )
     override val handFrames: Flow<List<HandFrame>> = _handFrames.asSharedFlow()
+
+    private val _trackingFrames = MutableStateFlow<TrackingFrame?>(null)
+    val trackingFrames: StateFlow<TrackingFrame?> = _trackingFrames.asStateFlow()
 
     private val _isRunning = MutableStateFlow(false)
     override val isRunning: StateFlow<Boolean> = _isRunning.asStateFlow()
@@ -94,29 +102,56 @@ class CameraXHandTracker(
     private val _lastError = MutableStateFlow<String?>(null)
     val lastError: StateFlow<String?> = _lastError.asStateFlow()
 
+    private val _modelAssetStatus = MutableStateFlow(ModelAssetChecker.check(context))
+    val modelAssetStatus: StateFlow<ModelAssetStatus> = _modelAssetStatus.asStateFlow()
+
     private val throttler = FrameThrottler(PerformancePreset.BALANCED)
     private val metricsTracker = CameraMetricsTracker()
     private val frameConverter = BitmapFrameConverter()
     private val exposurePolicy = ExposureCompensationPolicy()
-    private val inferenceInFlight = AtomicBoolean(false)
+
+    private val trackerRouter = TrackerRouter(
+        context = context.applicationContext,
+        preferGpuDelegate = preferGpuDelegate,
+        onHandResult = { bundle -> handleDetectionResult(bundle) },
+        onTrackingFrame = { frame -> _trackingFrames.value = frame },
+        onError = { message, _ -> _lastError.value = message }
+    )
 
     private var cameraProvider: ProcessCameraProvider? = null
+
     @Volatile
     private var activeCamera: Camera? = null
     private var analysisUseCase: ImageAnalysis? = null
     private var previewUseCase: Preview? = null
+
+    @Volatile
     private var previewSurfaceProvider: Preview.SurfaceProvider? = null
     private var analysisExecutor: ExecutorService? = null
-    private var landmarkerRunner: HandLandmarkerRunner? = null
 
     @Volatile
     private var activePreset: PerformancePreset = PerformancePreset.BALANCED
+
+    @Volatile
+    private var activeTrackingMode: TrackingMode = TrackingMode.HAND
+
+    @Volatile
+    private var faceBlendshapesEnabled: Boolean = false
+
+    @Volatile
+    private var thermalGuardEnabled: Boolean = true
+
+    @Volatile
+    private var lowBatteryThresholdPct: Int = ThermalAndBatteryGuard.DEFAULT_LOW_BATTERY_THRESHOLD_PCT
 
     @Volatile
     private var useFrontCamera: Boolean = true
 
     @Volatile
     private var mirrorCamera: Boolean = true
+
+    @Volatile
+    private var sessionStartMs: Long = 0L
 
     override suspend fun start(
         preset: PerformancePreset,
@@ -129,19 +164,28 @@ class CameraXHandTracker(
 
             stopInternal()
 
+            val settings = settingsProvider?.invoke()
             activePreset = preset
             this@CameraXHandTracker.useFrontCamera = useFrontCamera
             this@CameraXHandTracker.mirrorCamera = mirrorCamera
+            if (settings != null) {
+                activeTrackingMode = settings.trackingMode
+                faceBlendshapesEnabled = settings.faceBlendshapesEnabled
+                thermalGuardEnabled = settings.thermalGuardEnabled
+                lowBatteryThresholdPct = settings.lowBatteryThresholdPct
+            }
+
+            _modelAssetStatus.value = ModelAssetChecker.check(context)
             _isPaused.value = false
             _lastError.value = null
+            _lowLightDetected.value = false
+            _exposureCompensationActive.value = false
+            sessionStartMs = SystemClock.uptimeMillis()
 
             throttler.updatePreset(preset)
             throttler.reset()
             metricsTracker.reset()
             exposurePolicy.reset()
-            _lowLightDetected.value = false
-            _exposureCompensationActive.value = false
-            inferenceInFlight.set(false)
 
             val executor = Executors.newSingleThreadExecutor { runnable ->
                 Thread(runnable, "AeroFlow-CameraAnalysis").apply {
@@ -151,22 +195,18 @@ class CameraXHandTracker(
             }
             analysisExecutor = executor
 
-            val runner = HandLandmarkerRunner(
-                context = context.applicationContext,
-                onResult = { bundle -> handleDetectionResult(bundle) },
-                onError = { message, _ -> _lastError.value = message }
-            )
-            val config = HandLandmarkerConfig.fromPreset(
+            val handConfig = HandLandmarkerConfig.fromPreset(
                 preset = preset,
-                settings = settingsProvider?.invoke(),
+                settings = settings,
                 preferGpuDelegate = preferGpuDelegate
             )
-            runner.initialize(
-                config = config,
-                mirrored = shouldMirrorFrames()
+            trackerRouter.configure(
+                mode = activeTrackingMode,
+                handConfig = handConfig,
+                mirrored = shouldMirrorFrames(),
+                blendshapesEnabled = faceBlendshapesEnabled
             )
-            landmarkerRunner = runner
-            _gpuDelegateActive.value = runner.isGpuDelegateActive
+            _gpuDelegateActive.value = trackerRouter.isGpuDelegateActive
 
             val provider = obtainCameraProvider()
             cameraProvider = provider
@@ -204,6 +244,48 @@ class CameraXHandTracker(
         }
 
     /**
+     * Switches the active [TrackingMode] lazily: closes unused MediaPipe model(s) immediately
+     * without tearing down the shared CameraX capture stream.
+     */
+    fun setTrackingMode(
+        mode: TrackingMode,
+        blendshapesEnabled: Boolean = faceBlendshapesEnabled
+    ) {
+        activeTrackingMode = mode
+        faceBlendshapesEnabled = blendshapesEnabled
+        if (!_isRunning.value) return
+
+        val handConfig = HandLandmarkerConfig.fromPreset(
+            preset = activePreset,
+            settings = settingsProvider?.invoke(),
+            preferGpuDelegate = preferGpuDelegate
+        )
+        try {
+            trackerRouter.configure(
+                mode = mode,
+                handConfig = handConfig,
+                mirrored = shouldMirrorFrames(),
+                blendshapesEnabled = blendshapesEnabled
+            )
+            _gpuDelegateActive.value = trackerRouter.isGpuDelegateActive
+        } catch (t: Throwable) {
+            Log.e(TAG, "Failed to switch tracking mode to $mode", t)
+            _lastError.value = "Mode switch failed: ${t.message ?: t.javaClass.simpleName}"
+        }
+    }
+
+    /**
+     * Updates runtime thermal & battery guard configuration without restarting the camera.
+     */
+    fun setThermalGuardConfig(
+        enabled: Boolean,
+        lowBatteryThresholdPct: Int = ThermalAndBatteryGuard.DEFAULT_LOW_BATTERY_THRESHOLD_PCT
+    ) {
+        thermalGuardEnabled = enabled
+        this.lowBatteryThresholdPct = lowBatteryThresholdPct.coerceIn(1, 50)
+    }
+
+    /**
      * Switches between front (default) and back cameras immediately.
      */
     suspend fun switchCamera(
@@ -225,25 +307,48 @@ class CameraXHandTracker(
     override fun setPaused(paused: Boolean) {
         _isPaused.value = paused
         if (paused) {
-            inferenceInFlight.set(false)
+            trackerRouter.clearInFlight()
             _isHandVisible.value = false
             metricsTracker.recordHandsDetected(0)
+            val nowMs = SystemClock.uptimeMillis()
+            val thermalStr = readThermalStatus()
+            val batteryPct = readBatteryPercent()
+            val guardState = trackerRouter.evaluateThermalState(
+                thermalStatus = thermalStr,
+                batteryPercent = batteryPct,
+                enabled = thermalGuardEnabled,
+                lowBatteryThresholdPct = lowBatteryThresholdPct
+            )
             _metrics.value = metricsTracker.snapshot(
-                nowMs = SystemClock.uptimeMillis(),
-                thermalStatus = readThermalStatus(),
+                nowMs = nowMs,
+                thermalStatus = thermalStr,
                 gpuDelegateActive = _gpuDelegateActive.value,
                 lowLightDetected = _lowLightDetected.value,
-                exposureCompensationActive = _exposureCompensationActive.value
+                exposureCompensationActive = _exposureCompensationActive.value,
+                activeTrackingMode = activeTrackingMode,
+                secondaryCadenceDivisor = trackerRouter.currentSecondaryDivisor,
+                thermalState = guardState,
+                batteryPercent = batteryPct,
+                sessionUptimeMs = computeUptimeMs(nowMs)
             )
         }
     }
 
     /**
-     * Binds an optional CameraX [Preview.SurfaceProvider] (e.g., from a `PreviewView`)
-     * while the Live Test or Calibration screen is visible.
+     * Dynamically attaches or swaps a CameraX [Preview.SurfaceProvider] on the single shared
+     * camera lifecycle (used by Embedded Card, Fullscreen Monitor, Floating Mini-Monitor, and PiP).
      */
-    fun bindPreviewSurface(surfaceProvider: Preview.SurfaceProvider) {
+    fun attachPreviewSurface(surfaceProvider: Preview.SurfaceProvider) {
         previewSurfaceProvider = surfaceProvider
+        val existingPreview = previewUseCase
+        if (existingPreview != null) {
+            // Fast path: swap surface directly with zero camera rebind stall.
+            ContextCompat.getMainExecutor(context).execute {
+                existingPreview.surfaceProvider = surfaceProvider
+            }
+            return
+        }
+
         val provider = cameraProvider ?: return
         val lifecycleOwner = lifecycleOwnerProvider() ?: return
         val executor = analysisExecutor ?: return
@@ -253,38 +358,33 @@ class CameraXHandTracker(
             try {
                 bindUseCases(provider, lifecycleOwner, executor)
             } catch (t: Throwable) {
-                Log.e(TAG, "Failed to bind preview surface", t)
+                Log.e(TAG, "Failed to attach preview surface", t)
                 _lastError.value = "Preview binding failed: ${t.message}"
             }
         }
     }
 
     /**
-     * Unbinds the optional preview surface so zero preview overhead runs in the background.
+     * Detaches the active preview surface without stopping [ImageAnalysis] or closing the camera.
      */
-    fun unbindPreviewSurface() {
+    fun detachPreviewSurface() {
         previewSurfaceProvider = null
         val existingPreview = previewUseCase ?: return
-        existingPreview.surfaceProvider = null
-        previewUseCase = null
-
-        val provider = cameraProvider ?: return
-        val lifecycleOwner = lifecycleOwnerProvider() ?: return
-        val executor = analysisExecutor ?: return
-        if (!_isRunning.value) return
-
         ContextCompat.getMainExecutor(context).execute {
             try {
-                provider.unbind(existingPreview)
-                // Rebind analysis only if camera isn't already bound with it
-                if (analysisUseCase == null) {
-                    bindUseCases(provider, lifecycleOwner, executor)
-                }
+                existingPreview.surfaceProvider = null
             } catch (t: Throwable) {
-                Log.w(TAG, "Error unbinding preview surface", t)
+                Log.w(TAG, "Error detaching preview surface", t)
             }
         }
     }
+
+    /** Backwards-compatible alias for [attachPreviewSurface]. */
+    fun bindPreviewSurface(surfaceProvider: Preview.SurfaceProvider) =
+        attachPreviewSurface(surfaceProvider)
+
+    /** Backwards-compatible alias for [detachPreviewSurface]. */
+    fun unbindPreviewSurface() = detachPreviewSurface()
 
     private fun bindUseCases(
         provider: ProcessCameraProvider,
@@ -324,15 +424,15 @@ class CameraXHandTracker(
         analysisUseCase = analysis
 
         val surfaceProvider = previewSurfaceProvider
+        val preview = Preview.Builder()
+            .setTargetRotation(rotation)
+            .build()
+            .also { it.surfaceProvider = surfaceProvider }
+        previewUseCase = preview
+
         val boundCamera = if (surfaceProvider != null) {
-            val preview = Preview.Builder()
-                .setTargetRotation(rotation)
-                .build()
-                .also { it.surfaceProvider = surfaceProvider }
-            previewUseCase = preview
             provider.bindToLifecycle(lifecycleOwner, selector, analysis, preview)
         } else {
-            previewUseCase = null
             provider.bindToLifecycle(lifecycleOwner, selector, analysis)
         }
         activeCamera = boundCamera
@@ -354,16 +454,7 @@ class CameraXHandTracker(
                 return
             }
 
-            // Skip if previous LIVE_STREAM inference has not delivered its callback yet.
-            if (!inferenceInFlight.compareAndSet(false, true)) {
-                throttler.recordDroppedFrame()
-                metricsTracker.setDroppedFrames(throttler.totalDroppedFrames)
-                return
-            }
-
-            val runner = landmarkerRunner
-            if (runner == null || !runner.isReady) {
-                inferenceInFlight.set(false)
+            if (!trackerRouter.isAnyRunnerReady) {
                 return
             }
 
@@ -372,19 +463,26 @@ class CameraXHandTracker(
 
             updateLightingAndExposure(converted.luminance)
 
-            val submitted = runner.detectAsync(
+            val thermalState = trackerRouter.evaluateThermalState(
+                thermalStatus = readThermalStatus(),
+                batteryPercent = readBatteryPercent(),
+                enabled = thermalGuardEnabled,
+                lowBatteryThresholdPct = lowBatteryThresholdPct
+            )
+
+            val submitted = trackerRouter.dispatchFrame(
                 bitmap = converted.bitmap,
-                frameTimestampMs = timestampMs,
+                timestampMs = timestampMs,
                 luminance = converted.luminance,
-                mirrored = mirrored
+                mirrored = mirrored,
+                thermalState = thermalState
             )
             if (!submitted) {
-                inferenceInFlight.set(false)
                 throttler.recordDroppedFrame()
                 metricsTracker.setDroppedFrames(throttler.totalDroppedFrames)
             }
         } catch (t: Throwable) {
-            inferenceInFlight.set(false)
+            trackerRouter.clearInFlight()
             Log.e(TAG, "Frame analysis error", t)
             _lastError.value = t.message ?: t.javaClass.simpleName
         } finally {
@@ -393,9 +491,7 @@ class CameraXHandTracker(
     }
 
     private fun handleDetectionResult(bundle: HandDetectionBundle) {
-        inferenceInFlight.set(false)
-
-        val gpuActive = landmarkerRunner?.isGpuDelegateActive ?: false
+        val gpuActive = trackerRouter.isGpuDelegateActive
         _gpuDelegateActive.value = gpuActive
 
         metricsTracker.recordFrameProcessed(
@@ -410,6 +506,14 @@ class CameraXHandTracker(
 
         val status = LightingEstimator.classify(bundle.averageLuminance)
         val isLowLight = status == LightingStatus.TOO_DARK || status == LightingStatus.LOW
+        val thermalStr = readThermalStatus()
+        val batteryPct = readBatteryPercent()
+        val guardState = trackerRouter.evaluateThermalState(
+            thermalStatus = thermalStr,
+            batteryPercent = batteryPct,
+            enabled = thermalGuardEnabled,
+            lowBatteryThresholdPct = lowBatteryThresholdPct
+        )
 
         _isHandVisible.value = bundle.frames.isNotEmpty()
         _luminance.value = bundle.averageLuminance
@@ -417,13 +521,20 @@ class CameraXHandTracker(
         _lowLightDetected.value = isLowLight
         _metrics.value = metricsTracker.snapshot(
             nowMs = bundle.timestampMs,
-            thermalStatus = readThermalStatus(),
+            thermalStatus = thermalStr,
             gpuDelegateActive = gpuActive,
             lowLightDetected = isLowLight,
-            exposureCompensationActive = _exposureCompensationActive.value
+            exposureCompensationActive = _exposureCompensationActive.value,
+            activeTrackingMode = activeTrackingMode,
+            secondaryCadenceDivisor = trackerRouter.currentSecondaryDivisor,
+            thermalState = guardState,
+            batteryPercent = batteryPct,
+            sessionUptimeMs = computeUptimeMs(bundle.timestampMs)
         )
 
-        _handFrames.tryEmit(bundle.frames)
+        if (bundle.frames.isNotEmpty() || activeTrackingMode == TrackingMode.HAND || activeTrackingMode == TrackingMode.FUSION) {
+            _handFrames.tryEmit(bundle.frames)
+        }
     }
 
     private fun updateLightingAndExposure(luminance: Float) {
@@ -463,7 +574,8 @@ class CameraXHandTracker(
         _gpuDelegateActive.value = false
         _lowLightDetected.value = false
         _exposureCompensationActive.value = false
-        inferenceInFlight.set(false)
+        _trackingFrames.value = null
+        sessionStartMs = 0L
         exposurePolicy.reset()
 
         try {
@@ -489,18 +601,24 @@ class CameraXHandTracker(
         }
         cameraProvider = null
 
-        landmarkerRunner?.close()
-        landmarkerRunner = null
-
+        trackerRouter.closeAll()
         frameConverter.release()
 
         analysisExecutor?.shutdownNow()
         analysisExecutor = null
 
-        _metrics.value = DiagnosticMetrics(timestampMs = SystemClock.uptimeMillis())
+        _metrics.value = DiagnosticMetrics(
+            timestampMs = SystemClock.uptimeMillis(),
+            activeTrackingMode = activeTrackingMode
+        )
     }
 
     private fun shouldMirrorFrames(): Boolean = useFrontCamera && mirrorCamera
+
+    private fun computeUptimeMs(nowMs: Long): Long {
+        val start = sessionStartMs
+        return if (start <= 0L) 0L else (nowMs - start).coerceAtLeast(0L)
+    }
 
     private suspend fun obtainCameraProvider(): ProcessCameraProvider {
         val existing = cameraProvider
@@ -537,6 +655,16 @@ class CameraXHandTracker(
             }
         } catch (_: Throwable) {
             "NORMAL"
+        }
+    }
+
+    private fun readBatteryPercent(): Int {
+        return try {
+            val batteryManager = context.getSystemService(Context.BATTERY_SERVICE) as? BatteryManager
+            val pct = batteryManager?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY) ?: 100
+            if (pct in 0..100) pct else 100
+        } catch (_: Throwable) {
+            100
         }
     }
 

@@ -32,6 +32,7 @@ import androidx.compose.material.icons.rounded.AccessibilityNew
 import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.CameraAlt
+import androidx.compose.material.icons.rounded.CenterFocusStrong
 import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.Mouse
 import androidx.compose.material.icons.rounded.Notifications
@@ -39,8 +40,10 @@ import androidx.compose.material.icons.rounded.PowerSettingsNew
 import androidx.compose.material.icons.rounded.SwapVert
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.WbSunny
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -59,6 +62,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.aeroflow.core.model.PerformancePreset
+import com.aeroflow.core.model.ThermalGuardState
+import com.aeroflow.core.model.TrackingMode
 import com.aeroflow.ui.AeroFlowUiActions
 import com.aeroflow.ui.AeroFlowUiState
 import com.aeroflow.ui.components.GlassCard
@@ -86,13 +91,19 @@ fun HomeScreen(
 
     val enabled = state.settings.masterEnabled
     val isLowLight = enabled && state.diagnostics.lowLightDetected
+    val isThermalGuarded = enabled && (
+        state.diagnostics.thermalState == ThermalGuardState.THROTTLED ||
+            state.diagnostics.thermalState == ThermalGuardState.LOW_BATTERY
+        )
     val heroColor = when {
         !enabled -> glass.subtleText
+        isThermalGuarded -> glass.danger
         isLowLight -> glass.warning
         else -> glass.ambientBlue
     }
     val heroLabel = when {
         !enabled -> "STOPPED"
+        isThermalGuarded -> "THERMAL GUARD"
         isLowLight -> "LOW LIGHT"
         else -> "TRACKING"
     }
@@ -248,6 +259,74 @@ fun HomeScreen(
                     }
                 }
             }
+        }
+
+        // Mode Switcher Carousel (Hand | Head | Face/Eye | Pose | Fusion) + Model Status + Recenter
+        item {
+            GlassCard(contentPadding = 14.dp) {
+                SectionHeader(
+                    title = "Tracking Mode",
+                    subtitle = state.settings.trackingMode.description,
+                    trailing = {
+                        OutlinedButton(
+                            onClick = actions::onRecenterNeutralPose,
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                        ) {
+                            Icon(
+                                Icons.Rounded.CenterFocusStrong,
+                                contentDescription = null,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Spacer(Modifier.width(4.dp))
+                            Text("Recenter", style = MaterialTheme.typography.labelMedium)
+                        }
+                    }
+                )
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    TrackingMode.entries.forEach { mode ->
+                        FilterChip(
+                            selected = state.settings.trackingMode == mode,
+                            onClick = { actions.onTrackingModeChanged(mode) },
+                            label = { Text("${mode.shortCode} • ${mode.displayName.substringBefore(" ")}") }
+                        )
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    StatusPill("Hand Model", state.modelAssetStatus.handReady, activeColor = glass.success, inactiveColor = glass.warning)
+                    StatusPill("Face Model", state.modelAssetStatus.faceReady, activeColor = glass.success, inactiveColor = glass.warning)
+                    StatusPill("Pose Model", state.modelAssetStatus.poseReady, activeColor = glass.success, inactiveColor = glass.warning)
+                }
+                Spacer(Modifier.height(8.dp))
+                val uptimeSec = (state.diagnostics.sessionUptimeMs / 1000L).coerceAtLeast(0L)
+                val uptimeLabel = "%d:%02d".format(uptimeSec / 60L, uptimeSec % 60L)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    MetricBadge("UPTIME", uptimeLabel, Modifier.weight(1f))
+                    MetricBadge("BATTERY", "${state.diagnostics.batteryPercent}%", Modifier.weight(1f), accent = if (state.diagnostics.batteryPercent <= state.settings.lowBatteryThresholdPct) glass.danger else glass.success)
+                    MetricBadge("FPS", "%.1f".format(state.diagnostics.cameraFps), Modifier.weight(1f), accent = glass.ambientBlue)
+                }
+            }
+        }
+
+        // Embedded Live Monitor Card (shared single-stream preview + expand to fullscreen)
+        item {
+            EmbeddedLiveMonitorCard(
+                state = state,
+                actions = actions
+            )
         }
 
         // Permission status pills

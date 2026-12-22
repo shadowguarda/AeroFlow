@@ -2,10 +2,13 @@ package com.aeroflow.app
 
 import android.content.Context
 import android.content.Intent
+import androidx.camera.core.Preview
 import androidx.lifecycle.LifecycleOwner
 import com.aeroflow.accessibility.AeroFlowActionDispatcher
 import com.aeroflow.accessibility.ServiceBridge
 import com.aeroflow.camera.CameraXHandTracker
+import com.aeroflow.core.model.AppSettings
+import com.aeroflow.core.model.TrackingMode
 import com.aeroflow.data.backup.AeroFlowBackupManager
 import com.aeroflow.data.db.AeroFlowDatabase
 import com.aeroflow.data.db.GestureHistoryRepository
@@ -14,6 +17,7 @@ import com.aeroflow.data.db.RoomProfileRepository
 import com.aeroflow.data.prefs.DataStoreSettingsRepository
 import com.aeroflow.gesture.AeroFlowGestureEngine
 import com.aeroflow.gesture.custom.GestureTemplateBuilder
+import com.aeroflow.overlay.AeroFlowTileBridge
 import com.aeroflow.overlay.FloatingControlPanelView
 import com.aeroflow.overlay.OverlayWindowManager
 import kotlinx.coroutines.CoroutineScope
@@ -25,7 +29,6 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /**
@@ -63,12 +66,17 @@ class AeroFlowContainer(context: Context) {
         _statusMessages.tryEmit(message)
     }
 
-    // Service paused state mirrored for overlay/UI
+    // Service paused state mirrored for overlay/UI/tile
     private val _isServicePaused = MutableStateFlow(false)
     val isServicePaused: StateFlow<Boolean> = _isServicePaused.asStateFlow()
 
     fun setServicePaused(paused: Boolean) {
         _isServicePaused.value = paused
+        AeroFlowTileBridge.updateState(
+            running = cachedSettings.masterEnabled,
+            paused = paused,
+            modeLabel = cachedSettings.trackingMode.displayName
+        )
     }
 
     // Gesture engine & template builder (:gesture-engine)
@@ -77,7 +85,7 @@ class AeroFlowContainer(context: Context) {
 
     // Cached settings for CameraX thread reads
     @Volatile
-    private var cachedSettings = com.aeroflow.core.model.AppSettings()
+    private var cachedSettings = AppSettings()
 
     // Camera engine (:camera-engine)
     val cameraTracker: CameraXHandTracker = CameraXHandTracker(
@@ -85,6 +93,14 @@ class AeroFlowContainer(context: Context) {
         lifecycleOwnerProvider = { activeLifecycleOwner },
         settingsProvider = { cachedSettings }
     )
+
+    fun attachPreviewSurface(surfaceProvider: Preview.SurfaceProvider) {
+        cameraTracker.attachPreviewSurface(surfaceProvider)
+    }
+
+    fun detachPreviewSurface() {
+        cameraTracker.detachPreviewSurface()
+    }
 
     // Foreground package state from AccessibilityService (:accessibility)
     val foregroundPackage: StateFlow<String?> = ServiceBridge.foregroundPackage
@@ -94,16 +110,7 @@ class AeroFlowContainer(context: Context) {
         context = appContext,
         panelCallbacks = object : FloatingControlPanelView.PanelCallbacks {
             override fun onToggleStartStop() {
-                appScope.launch {
-                    val current = settingsRepository.getSettings()
-                    val nextEnabled = !current.masterEnabled
-                    settingsRepository.updateSettings { it.copy(masterEnabled = nextEnabled) }
-                    if (nextEnabled) {
-                        GestureControlService.start(appContext)
-                    } else {
-                        GestureControlService.stop(appContext)
-                    }
-                }
+                toggleMasterFromExternal()
             }
 
             override fun onTogglePauseResume() {
@@ -131,10 +138,26 @@ class AeroFlowContainer(context: Context) {
             }
 
             override fun onOpenQuickSettings() {
-                val intent = Intent(appContext, MainActivity::class.java).apply {
-                    flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
+                openMainActivity(openLiveMonitor = false)
+            }
+
+            override fun onCycleTrackingMode() {
+                appScope.launch {
+                    val modes = TrackingMode.entries
+                    val current = settingsRepository.getSettings().trackingMode
+                    val next = modes[(modes.indexOf(current) + 1) % modes.size]
+                    settingsRepository.updateSettings { it.copy(trackingMode = next) }
+                    emitStatusMessage("Tracking mode: ${next.displayName}")
                 }
-                appContext.startActivity(intent)
+            }
+
+            override fun onRecenterNeutralPose() {
+                gestureEngine.recenterHead()
+                emitStatusMessage("Neutral head pose recentered.")
+            }
+
+            override fun onOpenLiveMonitor() {
+                openMainActivity(openLiveMonitor = true)
             }
         }
     )
@@ -153,8 +176,49 @@ class AeroFlowContainer(context: Context) {
         }
     )
 
+    private fun toggleMasterFromExternal() {
+        appScope.launch {
+            val current = settingsRepository.getSettings()
+            val nextEnabled = !current.masterEnabled
+            settingsRepository.updateSettings { it.copy(masterEnabled = nextEnabled) }
+            if (nextEnabled) {
+                GestureControlService.start(appContext)
+            } else {
+                GestureControlService.stop(appContext)
+            }
+        }
+    }
+
+    private fun openMainActivity(openLiveMonitor: Boolean) {
+        val intent = Intent(appContext, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
+            if (openLiveMonitor) {
+                putExtra(MainActivity.EXTRA_OPEN_LIVE_MONITOR, true)
+            }
+        }
+        appContext.startActivity(intent)
+    }
+
     init {
-        // Keep cached settings + gesture engine + overlay accent synced with persisted DataStore
+        overlayManager.setFloatingMonitorCallbacks(
+            onExpandFullscreen = { openMainActivity(openLiveMonitor = true) },
+            onClose = {
+                appScope.launch {
+                    settingsRepository.updateSettings { it.copy(floatingMonitorEnabled = false) }
+                }
+            },
+            onSizeChanged = { sizeIndex ->
+                appScope.launch {
+                    settingsRepository.updateSettings { it.copy(floatingMonitorSizeIndex = sizeIndex) }
+                }
+            }
+        )
+
+        AeroFlowTileBridge.toggleCallback = {
+            toggleMasterFromExternal()
+        }
+
+        // Keep cached settings + engines + overlay + Quick Settings Tile synced with DataStore
         appScope.launch {
             settingsRepository.observeSettings().collect { settings ->
                 cachedSettings = settings
@@ -162,6 +226,25 @@ class AeroFlowContainer(context: Context) {
                 actionDispatcher.updateSmartScrollConfig(settings.smartScrollConfig)
                 overlayManager.setAccentColor(settings.accentColor.hex.toInt())
                 overlayManager.setHapticsEnabled(settings.hapticsEnabled)
+                overlayManager.updateTrackerModeShortCode(settings.trackingMode.shortCode)
+                overlayManager.setFloatingMonitorOpacity(settings.floatingMonitorOpacity)
+                overlayManager.setFloatingMonitorSize(settings.floatingMonitorSizeIndex)
+
+                cameraTracker.setTrackingMode(
+                    mode = settings.trackingMode,
+                    blendshapesEnabled = settings.faceBlendshapesEnabled ||
+                        settings.trackingMode == TrackingMode.FACE_EXPRESSION
+                )
+                cameraTracker.setThermalGuardConfig(
+                    enabled = settings.thermalGuardEnabled,
+                    lowBatteryThresholdPct = settings.lowBatteryThresholdPct
+                )
+
+                AeroFlowTileBridge.updateState(
+                    running = settings.masterEnabled,
+                    paused = _isServicePaused.value,
+                    modeLabel = settings.trackingMode.displayName
+                )
             }
         }
         // Keep custom gestures synced into the offline gesture engine

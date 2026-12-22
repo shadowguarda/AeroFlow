@@ -222,4 +222,40 @@ class AeroFlowDataTest {
         assertEquals(com.aeroflow.core.model.AppIconVariant.DEFAULT, restored.appIconVariant)
         assertTrue(restored.hapticsEnabled)
     }
+
+    @Test
+    fun `phase 3 multi-modal settings and preferredTrackingMode round-trip cleanly`() {
+        val settings = AppSettings(
+            trackingMode = com.aeroflow.core.model.TrackingMode.FUSION,
+            faceBlendshapesEnabled = true,
+            intentClutchMode = com.aeroflow.core.model.IntentClutchMode.PALM_FACING,
+            thermalGuardEnabled = true,
+            lowBatteryThresholdPct = 20,
+            floatingMonitorEnabled = true,
+            floatingMonitorOpacity = 0.78f,
+            floatingMonitorSizeIndex = 2,
+            pipAutoEnterEnabled = false,
+            blinkMinRefractoryMs = 280L,
+            liveMonitorOverlayConfig = com.aeroflow.core.model.OverlayLayerConfig(
+                showSkeletonOrMesh = true,
+                showHeadGizmo = true,
+                showPinchAndTrails = false,
+                showFpsHud = true,
+                mirrorPreview = false,
+                scaleMode = com.aeroflow.core.model.LiveMonitorScaleMode.FILL
+            )
+        )
+        val profile = StarterProfiles.youtube(nowMs = 1000L).copy(
+            preferredTrackingMode = com.aeroflow.core.model.TrackingMode.HEAD
+        )
+        val json = AeroFlowBackupManager.exportToJson(
+            settings = settings,
+            profiles = listOf(profile)
+        )
+        val parsed = AeroFlowBackupManager.parseAndValidate(json)
+        assertTrue("Expected Success, got $parsed", parsed.isSuccess)
+        val backup = parsed.getOrNull()!!
+        assertEquals(settings, backup.appSettings)
+        assertEquals(com.aeroflow.core.model.TrackingMode.HEAD, backup.profiles.first().preferredTrackingMode)
+    }
 }
