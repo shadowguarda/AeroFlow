@@ -239,6 +239,6 @@ class AirMouseControllerTest {
     @Test
     fun cursorStyles_includeNeonAndAllExpectedVariants() {
         val styles = CursorStyle.entries.map { it.name }.toSet()
-        assertEquals(setOf("DOT", "RING", "CROSSHAIR", "NEON"), styles)
+        assertEquals(setOf("DOT", "RING", "CROSSHAIR", "NEON", "ARROW", "CUSTOM"), styles)
     }
 }
