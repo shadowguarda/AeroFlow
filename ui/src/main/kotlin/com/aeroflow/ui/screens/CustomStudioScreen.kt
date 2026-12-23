@@ -147,7 +147,7 @@ fun CustomStudioScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 // Recording mode selector & progress
-                item {
+                item(key = "studio_recorder", contentType = "hero") {
                     GlassCard(highlighted = state.recordingStatus.isRecording) {
                         SectionHeader(
                             title = "Recording Mode",
@@ -300,7 +300,7 @@ fun CustomStudioScreen(
                 }
 
                 if (state.customGestures.isEmpty()) {
-                    item {
+                    item(key = "studio_empty_state", contentType = "card") {
                         GlassCard {
                             Text(
                                 text = "No custom gestures yet. Tap \"New Custom Gesture\" to create one and record samples using the camera.",
@@ -310,7 +310,7 @@ fun CustomStudioScreen(
                         }
                     }
                 } else {
-                    items(state.customGestures, key = { it.id }) { gesture ->
+                    items(state.customGestures, key = { it.id }, contentType = { "custom_gesture" }) { gesture ->
                         GlassCard {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -442,7 +442,7 @@ private fun LiveTesterPanel(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        item {
+        item(key = "studio_skeleton_canvas", contentType = "canvas") {
             LiveSkeletonCanvas(
                 handFrames = state.handFrames,
                 fps = state.diagnostics.cameraFps,
@@ -457,7 +457,7 @@ private fun LiveTesterPanel(
                 height = 246.dp
             )
         }
-        item {
+        item(key = "studio_latest_match", contentType = "card") {
             GlassCard(highlighted = latest != null) {
                 SectionHeader(
                     title = latest?.identifier?.displayName ?: "No Match Yet",
@@ -553,7 +553,7 @@ private fun LiveTesterPanel(
                 }
             }
         }
-        item {
+        item(key = "studio_tips", contentType = "card") {
             GlassCard {
                 SectionHeader(title = "Recent Test History")
                 Spacer(Modifier.height(6.dp))
@@ -634,7 +634,7 @@ private fun CreateCustomGestureDialog(
                 }
                 Text("Assigned Action", style = MaterialTheme.typography.labelLarge)
                 LazyColumn(modifier = Modifier.heightIn(max = 150.dp)) {
-                    items(ActionType.entries) { act ->
+                    items(ActionType.entries, key = { it.name }, contentType = { "action_row" }) { act ->
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -700,7 +700,7 @@ private fun EditCustomGestureDialog(
                 )
                 Text("Update Action", style = MaterialTheme.typography.labelLarge)
                 LazyColumn(modifier = Modifier.heightIn(max = 140.dp)) {
-                    items(ActionType.entries) { act ->
+                    items(ActionType.entries, key = { it.name }, contentType = { "action_row" }) { act ->
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()

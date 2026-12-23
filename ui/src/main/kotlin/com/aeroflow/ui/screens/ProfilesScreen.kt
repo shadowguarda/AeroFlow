@@ -146,7 +146,7 @@ fun ProfilesScreen(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            items(state.profiles, key = { it.id }) { profile ->
+            items(state.profiles, key = { it.id }, contentType = { "profile_card" }) { profile ->
                 val isActive = state.activeProfile?.id == profile.id
                 GlassCard(highlighted = isActive) {
                     Row(
@@ -389,7 +389,7 @@ private fun ProfileEditorDialog(
                         Text("Installed Apps", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
                     }
                     LazyColumn(modifier = Modifier.heightIn(max = 170.dp)) {
-                        items(installedApps, key = { it.packageName }) { app ->
+                        items(installedApps, key = { it.packageName }, contentType = { "app_row" }) { app ->
                             val checked = app.packageName in selectedPackages
                             Row(
                                 modifier = Modifier

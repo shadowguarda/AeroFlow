@@ -144,7 +144,7 @@ fun GesturesScreen(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            items(filtered, key = { it.name }) { gesture ->
+            items(filtered, key = { it.name }, contentType = { "gesture_row" }) { gesture ->
                 val mapping = mappingByGesture[gesture]
                 val isEnabled = mapping?.enabled ?: gesture.defaultEnabled
                 GlassCard(
@@ -309,7 +309,7 @@ private fun RemapGestureDialog(
                         .fillMaxWidth()
                         .heightIn(max = 220.dp)
                 ) {
-                    items(ActionType.entries) { action ->
+                    items(ActionType.entries, key = { it.name }, contentType = { "action_row" }) { action ->
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()

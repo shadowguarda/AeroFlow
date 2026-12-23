@@ -81,6 +81,7 @@ import com.aeroflow.ui.theme.AeroThemeTokens
 import com.aeroflow.ui.theme.LocalAeroThemeTokens
 import com.aeroflow.ui.theme.NavChromeStyle
 import com.aeroflow.ui.theme.aeroThemeBackdrop
+import com.aeroflow.ui.theme.liquidGlassSurface
 
 @Composable
 fun AeroFlowRoot(
@@ -465,9 +466,14 @@ private fun ThemeBottomNavBar(
             .then(outerPaddingMod),
         contentAlignment = Alignment.Center
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
+        val barSurfaceMod = if (isFloating) {
+            Modifier.liquidGlassSurface(
+                tokens = tokens,
+                shape = shape,
+                isFunctionalLayer = true
+            )
+        } else {
+            Modifier
                 .clip(shape)
                 .background(tokens.navBarBg)
                 .border(
@@ -475,6 +481,11 @@ private fun ThemeBottomNavBar(
                     color = tokens.navBarBorder,
                     shape = shape
                 )
+        }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(barSurfaceMod)
                 .padding(horizontal = 6.dp, vertical = 6.dp),
             horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically

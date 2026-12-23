@@ -84,7 +84,7 @@ fun SettingsScreen(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        item {
+        item(key = "settings_header", contentType = "header") {
             Text(
                 text = "Settings",
                 style = MaterialTheme.typography.headlineMedium,
@@ -176,7 +176,7 @@ fun SettingsScreen(
         }
 
         // Camera & Preset
-        item {
+        item(key = "settings_icon_variant", contentType = "card") {
             GlassCard {
                 SectionHeader(title = "Camera & Performance")
                 Spacer(Modifier.height(8.dp))
@@ -212,7 +212,7 @@ fun SettingsScreen(
         }
 
         // Tracking & Tuning Sliders
-        item {
+        item(key = "settings_tracking_mode", contentType = "card") {
             GlassCard {
                 SectionHeader(title = "Gesture Tuning")
                 Spacer(Modifier.height(6.dp))
@@ -263,7 +263,7 @@ fun SettingsScreen(
         }
 
         // Air Mouse & Smart Scroll
-        item {
+        item(key = "settings_cursor_prefs", contentType = "card") {
             GlassCard {
                 SectionHeader(title = "Air Mouse & Smart Scroll")
                 Spacer(Modifier.height(6.dp))
@@ -315,7 +315,7 @@ fun SettingsScreen(
         }
 
         // Overlay / Floating Panel
-        item {
+        item(key = "settings_gesture_tuning", contentType = "card") {
             GlassCard {
                 SectionHeader(title = "Floating Panel & Overlay")
                 Spacer(Modifier.height(6.dp))
@@ -362,7 +362,7 @@ fun SettingsScreen(
         }
 
         // Phase 3 Multi-Modal Defaults
-        item {
+        item(key = "settings_battery_thermal", contentType = "card") {
             GlassCard {
                 SectionHeader(
                     title = "Multi-Modal Tracking",
@@ -421,7 +421,7 @@ fun SettingsScreen(
         }
 
         // Live Monitor & PiP
-        item {
+        item(key = "settings_privacy_overlay", contentType = "card") {
             GlassCard {
                 SectionHeader(
                     title = "Live Monitor & PiP",
@@ -475,7 +475,7 @@ fun SettingsScreen(
         }
 
         // Thermal & Battery Guard
-        item {
+        item(key = "settings_backup_restore", contentType = "card") {
             GlassCard {
                 SectionHeader(
                     title = "Thermal & Battery Guard",
@@ -506,7 +506,7 @@ fun SettingsScreen(
         }
 
         // Diagnostics
-        item {
+        item(key = "settings_diagnostics", contentType = "card") {
             val d = state.diagnostics
             GlassCard {
                 SectionHeader(
@@ -565,7 +565,7 @@ fun SettingsScreen(
         }
 
         // Calibration & Backup
-        item {
+        item(key = "settings_danger_zone", contentType = "card") {
             GlassCard {
                 SectionHeader(title = "Setup & Backup")
                 Spacer(Modifier.height(10.dp))
@@ -728,19 +728,21 @@ private fun AppIconVariantCard(
 ) {
     val glass = LocalAeroGlass.current
     val shape = RoundedCornerShape(14.dp)
-    val previewBrush = when (variant) {
-        AppIconVariant.DEFAULT -> Brush.radialGradient(
-            listOf(Color(0xFF38BDF8), Color(0xFF000000))
-        )
-        AppIconVariant.AMOLED_DARK -> Brush.radialGradient(
-            listOf(Color(0xFFFFFFFF), Color(0xFF000000))
-        )
-        AppIconVariant.NEON_GLASS -> Brush.linearGradient(
-            listOf(Color(0xFF8B5CF6), Color(0xFF38BDF8))
-        )
-        AppIconVariant.MINIMAL_MONO -> Brush.linearGradient(
-            listOf(Color(0xFFE2E8F0), Color(0xFF111114))
-        )
+    val previewBrush = remember(variant) {
+        when (variant) {
+            AppIconVariant.DEFAULT -> Brush.radialGradient(
+                listOf(Color(0xFF38BDF8), Color(0xFF000000))
+            )
+            AppIconVariant.AMOLED_DARK -> Brush.radialGradient(
+                listOf(Color(0xFFFFFFFF), Color(0xFF000000))
+            )
+            AppIconVariant.NEON_GLASS -> Brush.linearGradient(
+                listOf(Color(0xFF8B5CF6), Color(0xFF38BDF8))
+            )
+            AppIconVariant.MINIMAL_MONO -> Brush.linearGradient(
+                listOf(Color(0xFFE2E8F0), Color(0xFF111114))
+            )
+        }
     }
 
     Row(

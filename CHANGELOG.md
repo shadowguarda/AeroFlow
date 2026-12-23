@@ -2,6 +2,19 @@
 
 All notable changes to **AeroFlow** are documented in this file.
 
+## [1.5.2-dev] - 2026-12-23 (Design System, Two-Layer AGSL Liquid Glass & List Optimization)
+
+### Added
+- **Design System (`docs/DESIGN_SYSTEM.md`):** Documented AeroFlow's two-layer Liquid Glass model (functional vs. content layers), 4 dp spacing grid, concentric corner radii, typography scale, WCAG AA+ contrast targets, 7+1 theme catalog, and performance/motion rules.
+
+### Changed
+- **Two-Layer AGSL Rim Refraction (`LiquidGlassModifier.kt`):** Upgraded API 33+ AGSL `RuntimeShader` with normalized rounded-edge rim refraction offset, directional top-left specular rim highlight, and subtle bottom bounce sheen. Added `isFunctionalLayer` differentiation and size-keyed `RenderEffect` caching inside `graphicsLayer` (zero per-frame allocations).
+- **Floating Pill Nav Chrome (`AeroFlowRoot.kt`):** Applied `liquidGlassSurface(..., isFunctionalLayer = true)` to floating pill bottom navigation bars.
+
+### Performance
+- **Virtualized List Keys & Content Types:** Added stable `key` and `contentType` parameters to every `LazyColumn` `item`/`items` block across `HomeScreen`, `GesturesScreen`, `CustomStudioScreen`, `ProfilesScreen`, and `SettingsScreen`.
+- **Memoized Preview Brushes:** Cached `AppIconVariantCard` `Brush` instances with `remember(variant)`.
+
 ## [1.5.1-dev] - 2026-12-22 (Settings Crash Fix, AGSL Liquid Glass & Smoothness Overhaul)
 
 ### Fixed

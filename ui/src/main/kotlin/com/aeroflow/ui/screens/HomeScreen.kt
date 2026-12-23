@@ -125,7 +125,7 @@ fun HomeScreen(
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         // Header
-        item {
+        item(key = "home_header", contentType = "header") {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -189,7 +189,7 @@ fun HomeScreen(
         }
 
         // Master On/Off Card with Pulsing Hero Status Ring
-        item {
+        item(key = "home_master_toggle", contentType = "hero") {
             GlassCard(highlighted = enabled) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -268,7 +268,7 @@ fun HomeScreen(
 
         // Subtle low-light hint banner
         if (isLowLight) {
-            item {
+            item(key = "home_status_banner", contentType = "banner") {
                 GlassCard(
                     highlighted = false,
                     contentPadding = 12.dp
@@ -298,7 +298,7 @@ fun HomeScreen(
         }
 
         // Mode Switcher Carousel (Hand | Head | Face/Eye | Pose | Fusion) + Model Status + Recenter
-        item {
+        item(key = "home_quick_metrics", contentType = "metrics") {
             GlassCard(contentPadding = 14.dp) {
                 SectionHeader(
                     title = "Tracking Mode",
@@ -358,7 +358,7 @@ fun HomeScreen(
         }
 
         // Embedded Live Monitor Card (shared single-stream preview + expand to fullscreen)
-        item {
+        item(key = "home_live_monitor", contentType = "monitor") {
             EmbeddedLiveMonitorCard(
                 state = state,
                 actions = actions
@@ -366,7 +366,7 @@ fun HomeScreen(
         }
 
         // Permission status pills
-        item {
+        item(key = "home_active_profile", contentType = "section") {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 SectionHeader(
                     title = "Permissions",
@@ -407,7 +407,7 @@ fun HomeScreen(
         }
 
         // Live hand/gesture readout + skeleton toggle
-        item {
+        item(key = "home_quick_actions", contentType = "card") {
             GlassCard {
                 SectionHeader(
                     title = "Live Hand Monitor",
@@ -470,7 +470,7 @@ fun HomeScreen(
         }
 
         // 3-way performance preset switcher
-        item {
+        item(key = "home_media_controls", contentType = "card") {
             GlassCard {
                 SectionHeader(
                     title = "Performance Preset",
@@ -523,7 +523,7 @@ fun HomeScreen(
         }
 
         // Quick Toggles
-        item {
+        item(key = "home_vendor_battery", contentType = "card") {
             GlassCard {
                 SectionHeader(title = "Quick Toggles")
                 Spacer(Modifier.height(6.dp))
@@ -562,7 +562,7 @@ fun HomeScreen(
         }
 
         // Recent Gestures
-        item {
+        item(key = "home_replay_debugger", contentType = "card") {
             GlassCard {
                 SectionHeader(
                     title = "Recent Gestures",
